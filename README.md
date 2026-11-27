@@ -13,7 +13,7 @@
 
 ## 📋 Overview
 
-**Steam Achievement Manager (SAM)** is a lightweight, portable Windows application for managing achievements and statistics on Steam. Originally created by Rick (gibbed), this version adds a Windows 11 style interface and scheduled achievement unlocks. Nothing is installed and nothing is written to `%LOCALAPPDATA%`: everything SAM saves stays inside its own folder.
+**Steam Achievement Manager (SAM)** is a lightweight, portable Windows application for managing achievements and statistics on Steam. Originally created by Rick (gibbed), this version adds a Windows 11 style interface and scheduled achievement unlocks. Nothing is installed: everything SAM saves stays inside its own folder.
 
 ### What It Does
 
@@ -32,8 +32,7 @@
 - **A writable folder** for SAM (not inside `C:\Program Files` and not the Steam folder)
 
 ### Building from source
-- **.NET SDK** (`dotnet`) with the .NET Framework 4.8 targeting pack, or Visual Studio
-- **.NET 10 SDK** to run the tests
+- **.NET 10 SDK** (`dotnet`) on Windows, Linux or WSL, or **Visual Studio 2022**. The .NET Framework 4.8 reference assemblies are downloaded automatically; the tests also need the .NET 10 SDK
 
 ## 🚀 Quick Start
 
@@ -57,15 +56,16 @@
 
 | Task | How |
 |------|-----|
-| Find a game | Type in **Filter**, or use **Game filtering** to show games, demos, mods and junk |
-| Open a game not in the list | Enter its app ID and choose **Add Game** |
-| Lock or unlock achievements | Tick them, or use **Lock All**, **Unlock All** or **Invert All**, then **Commit Changes** |
-| Show only some achievements | **Show only locked / unlocked**, or type at least 3 characters in **Filter** |
-| Edit statistics | Open **Statistics**, tick the confirmation box, edit values, then **Commit Changes** |
+| Find a game | Type its name in **Search your games**, or use the **Games**, **Demos**, **Mods** and **Other** chips to choose which kinds are shown |
+| Open a game not in the list | Choose **Add game**, enter its app ID and choose **Add** |
+| Reload your library | Refresh button (↻) in the picker |
+| Lock or unlock achievements | Tick them, or use the **Lock all**, **Invert** or **Unlock all** buttons (they apply to the achievements shown), then **Commit changes** |
+| Show only some achievements | The **All**, **Locked** and **Unlocked** chips, or type in **Filter achievements** (matches names and descriptions) |
+| Edit statistics | Open **Statistics**, tick the confirmation box, edit values, then **Commit changes** |
 | Undo everything for a game | **Reset** (achievements and/or statistics; asks to confirm) |
-| Reload from Steam | **Refresh** |
+| Reload a game from Steam | Refresh button (↻) in the game window |
 | Schedule unlocks | **Schedule** (see [Scheduling Achievements](#scheduling-achievements)) |
-| Change the theme | Palette button in the toolbar |
+| Change the theme | Palette button at the top of either window |
 
 ### Scheduling Achievements
 
@@ -73,13 +73,13 @@ Scheduling unlocks a game's achievements at the same pace as another player.
 
 1. Open a game and select **Schedule**.
 2. Enter a Steam Community or Steam Hunters profile URL (`/id/...` or `/profiles/...`) and choose **Load player**. Check the displayed Steam ID; Steam Hunters vanity URLs are resolved as Steam Community vanity URLs. No Steam Web API key is needed, but Steam must be able to retrieve the player's achievements.
-3. Review the scheduled and skipped achievements, then choose **Start / resume**.
+3. Review the scheduled and skipped achievements, then choose **Start / resume**. **Pause** stops it and **Delete schedule** removes it.
 
 #### Timing
 
 - The first achievement unlocks immediately. Later ones follow the source player's intervals, including time spent on skipped achievements.
 - Achievements that are already unlocked, protected, or have no recorded unlock time are skipped. Simultaneous unlocks are ordered by achievement ID.
-- Under **Wait adjustment**, gaps longer than a threshold (default 6 hours) can be replaced with a short break (default 10 minutes), and all other waits can be sped up by a multiplier. Adjusted waits show the original in brackets, and a summary line shows the total and longest wait.
+- Under **Wait adjustment**, gaps longer than a threshold (default 6 hours) can be replaced with a short break (default 10 minutes), and all other waits can be sped up by a multiplier. Adjusted waits show the original in brackets, and a summary line shows the total wait (and the unadjusted total) and the longest single wait.
 - While paused, double-click an achievement to edit its wait (at least 5 seconds; the first may be 0). Edited waits override the break and speed settings and are marked "edited". **Reset to automatic** or **Reset edited waits** restores them. Unlocked achievements and the order cannot be edited.
 - Click a column header to sort; click again to reverse. Skipped entries stay at the bottom.
 
@@ -176,7 +176,7 @@ To update SAM, replace the program files and keep `data/`. Files from older vers
 
 ### Theme
 
-Use the palette button in the toolbar to choose **Use system setting**, **Light** or **Dark**. The choice is stored in `data\theme.txt`; if the SAM folder is read-only, the choice lasts until SAM closes.
+Use the palette button at the top of either window to choose **Use system setting**, **Light** or **Dark**. The choice is stored in `data\theme.txt`; if the SAM folder is read-only, the choice lasts until SAM closes.
 
 ### Schedule Wait Adjustment
 
@@ -222,7 +222,7 @@ Delete `cache\` (or any folder inside it) to free space or force fresh downloads
 
 **Solutions:**
 1. **Check the internet connection**; the cached list in `cache\games.xml` is used when the download fails.
-2. **Choose Refresh Games**.
+2. **Choose the refresh button (↻)** in the picker to reload your library.
 3. **Delete `cache\logos`** to download the logos again.
 
 ### Schedule confirmation is delayed
@@ -233,7 +233,7 @@ Delete `cache\` (or any folder inside it) to free space or force fresh downloads
 
 ## 🔒 Security
 
-- **No installation:** SAM writes nothing to the registry or `%LOCALAPPDATA%`. It only reads the Steam install path and the Windows light/dark setting from the registry.
+- **No installation:** SAM writes nothing to the registry, and nothing to `%LOCALAPPDATA%` apart from moving files left there by older versions into its own folder once. It only reads the Steam install path and the Windows light/dark setting from the registry.
 - **Local storage:** Settings, schedules and caches stay in the SAM folder.
 - **No credentials:** SAM uses the running Steam client; it never asks for a password or a Steam Web API key.
 - **Network use:** The game list from `gib.me`, logos and icons from Steam's CDNs, and public profile data from Steam Community for schedules.
