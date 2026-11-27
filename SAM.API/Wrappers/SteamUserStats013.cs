@@ -67,8 +67,7 @@ namespace SAM.API.Wrappers
         {
             using (var nativeName = NativeStrings.StringToStringHandle(name))
             {
-                return this.Call<bool, NativeSetStatInt>(
-                    this.Functions.SetStatInteger,
+                return this.GetFunction<NativeSetStatInt>(this.Functions.SetStatInteger)(
                     this.ObjectAddress,
                     nativeName.Handle,
                     value);
@@ -85,8 +84,7 @@ namespace SAM.API.Wrappers
         {
             using (var nativeName = NativeStrings.StringToStringHandle(name))
             {
-                return this.Call<bool, NativeSetStatFloat>(
-                    this.Functions.SetStatFloat,
+                return this.GetFunction<NativeSetStatFloat>(this.Functions.SetStatFloat)(
                     this.ObjectAddress,
                     nativeName.Handle,
                     value);
@@ -127,14 +125,12 @@ namespace SAM.API.Wrappers
             {
                 if (state == false)
                 {
-                    return this.Call<bool, NativeClearAchievement>(
-                        this.Functions.ClearAchievement,
+                    return this.GetFunction<NativeClearAchievement>(this.Functions.ClearAchievement)(
                         this.ObjectAddress,
                         nativeName.Handle);
                 }
 
-                return this.Call<bool, NativeSetAchievement>(
-                    this.Functions.SetAchievement,
+                return this.GetFunction<NativeSetAchievement>(this.Functions.SetAchievement)(
                     this.ObjectAddress,
                     nativeName.Handle);
             }
@@ -167,7 +163,7 @@ namespace SAM.API.Wrappers
 
         public bool StoreStats()
         {
-            return this.Call<bool, NativeStoreStats>(this.Functions.StoreStats, this.ObjectAddress);
+            return this.GetFunction<NativeStoreStats>(this.Functions.StoreStats)(this.ObjectAddress);
         }
         #endregion
 
@@ -179,8 +175,7 @@ namespace SAM.API.Wrappers
         {
             using (var nativeName = NativeStrings.StringToStringHandle(name))
             {
-                return this.Call<int, NativeGetAchievementIcon>(
-                    this.Functions.GetAchievementIcon,
+                return this.GetFunction<NativeGetAchievementIcon>(this.Functions.GetAchievementIcon)(
                     this.ObjectAddress,
                     nativeName.Handle);
             }
@@ -196,8 +191,7 @@ namespace SAM.API.Wrappers
             using (var nativeName = NativeStrings.StringToStringHandle(name))
             using (var nativeKey = NativeStrings.StringToStringHandle(key))
             {
-                var result = this.Call<IntPtr, NativeGetAchievementDisplayAttribute>(
-                    this.Functions.GetAchievementDisplayAttribute,
+                var result = this.GetFunction<NativeGetAchievementDisplayAttribute>(this.Functions.GetAchievementDisplayAttribute)(
                     this.ObjectAddress,
                     nativeName.Handle,
                     nativeKey.Handle);
@@ -212,7 +206,29 @@ namespace SAM.API.Wrappers
 
         public CallHandle RequestUserStats(ulong steamIdUser)
         {
-            return this.Call<CallHandle, NativeRequestUserStats>(this.Functions.RequestUserStats, this.ObjectAddress, steamIdUser);
+            return this.GetFunction<NativeRequestUserStats>(this.Functions.RequestUserStats)(this.ObjectAddress, steamIdUser);
+        }
+        #endregion
+
+        #region GetUserAchievementAndUnlockTime
+        [UnmanagedFunctionPointer(CallingConvention.ThisCall)]
+        [return: MarshalAs(UnmanagedType.I1)]
+        private delegate bool NativeGetUserAchievementAndUnlockTime(
+            IntPtr self,
+            ulong steamIdUser,
+            IntPtr name,
+            [MarshalAs(UnmanagedType.I1)] out bool isAchieved,
+            out uint unlockTime);
+
+        public bool GetUserAchievementAndUnlockTime(
+            ulong steamIdUser, string name, out bool isAchieved, out uint unlockTime)
+        {
+            using (var nativeName = NativeStrings.StringToStringHandle(name))
+            {
+                var call = this.GetFunction<NativeGetUserAchievementAndUnlockTime>(
+                    this.Functions.GetUserAchievementAndUnlockTime);
+                return call(this.ObjectAddress, steamIdUser, nativeName.Handle, out isAchieved, out unlockTime);
+            }
         }
         #endregion
 
@@ -223,8 +239,7 @@ namespace SAM.API.Wrappers
 
         public bool ResetAllStats(bool achievementsToo)
         {
-            return this.Call<bool, NativeResetAllStats>(
-                this.Functions.ResetAllStats,
+            return this.GetFunction<NativeResetAllStats>(this.Functions.ResetAllStats)(
                 this.ObjectAddress,
                 achievementsToo);
         }

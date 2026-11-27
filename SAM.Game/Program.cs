@@ -41,7 +41,7 @@ namespace SAM.Game
 
             if (long.TryParse(args[0], out appId) == false)
             {
-                MessageBox.Show(
+                SAM.UI.ThemedMessageBox.Show(
                     "Could not parse application ID from command line argument.",
                     "Error",
                     MessageBoxButtons.OK,
@@ -51,7 +51,7 @@ namespace SAM.Game
 
             if (API.Steam.GetInstallPath() == Application.StartupPath)
             {
-                MessageBox.Show(
+                SAM.UI.ThemedMessageBox.Show(
                     "This tool declines to being run from the Steam directory.",
                     "Error",
                     MessageBoxButtons.OK,
@@ -69,7 +69,7 @@ namespace SAM.Game
                 {
                     if (e.Failure == API.ClientInitializeFailure.ConnectToGlobalUser)
                     {
-                        MessageBox.Show(
+                        SAM.UI.ThemedMessageBox.Show(
                             "Steam is not running. Please start Steam then run this tool again.\n\n" +
                             "If you have the game through Family Share, the game may be locked due to\n" +
                             "the Family Share account actively playing a game.\n\n" +
@@ -80,7 +80,7 @@ namespace SAM.Game
                     }
                     else if (string.IsNullOrEmpty(e.Message) == false)
                     {
-                        MessageBox.Show(
+                        SAM.UI.ThemedMessageBox.Show(
                             "Steam is not running. Please start Steam then run this tool again.\n\n" +
                             "(" + e.Message + ")",
                             "Error",
@@ -89,7 +89,7 @@ namespace SAM.Game
                     }
                     else
                     {
-                        MessageBox.Show(
+                        SAM.UI.ThemedMessageBox.Show(
                             "Steam is not running. Please start Steam then run this tool again.",
                             "Error",
                             MessageBoxButtons.OK,
@@ -99,7 +99,7 @@ namespace SAM.Game
                 }
                 catch (DllNotFoundException)
                 {
-                    MessageBox.Show(
+                    SAM.UI.ThemedMessageBox.Show(
                         "You've caused an exceptional error!",
                         "Error",
                         MessageBoxButtons.OK,

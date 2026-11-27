@@ -35,7 +35,7 @@ namespace SAM.API.Wrappers
 
         public bool IsSubscribedApp(uint gameId)
         {
-            return this.Call<bool, NativeIsSubscribedApp>(this.Functions.IsSubscribedApp, this.ObjectAddress, gameId);
+            return this.GetFunction<NativeIsSubscribedApp>(this.Functions.IsSubscribedApp)(this.ObjectAddress, gameId);
         }
         #endregion
 
@@ -45,8 +45,7 @@ namespace SAM.API.Wrappers
 
         public string GetCurrentGameLanguage()
         {
-            var languagePointer = this.Call<IntPtr, NativeGetCurrentGameLanguage>(
-                this.Functions.GetCurrentGameLanguage,
+            var languagePointer = this.GetFunction<NativeGetCurrentGameLanguage>(this.Functions.GetCurrentGameLanguage)(
                 this.ObjectAddress);
             return NativeStrings.PointerToString(languagePointer);
         }

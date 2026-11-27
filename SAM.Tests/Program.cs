@@ -1,0 +1,312 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Xml.Serialization;
+using SAM.Game;
+
+internal static class Program
+{
+    private static void Check(bool condition, string message)
+    {
+        if (!condition) throw new InvalidOperationException(message);
+    }
+
+    private static void Main()
+    {
+        var items = ScheduleTiming.Order(new[] {
+            new ScheduledAchievement { Id = "last", SourceTime = 8200 },
+            new ScheduledAchievement { Id = "b", SourceTime = 1000 },
+            new ScheduledAchievement { Id = "a", SourceTime = 1000 },
+            new ScheduledAchievement { Id = "middle", SourceTime = 4600 }
+        });
+        Check(items[0].Id == "a" && items[1].Id == "b" && items[2].Id == "middle" && items[3].Id == "last", "order and ties");
+        Check(items[0].WaitTicks == 0 && items[1].WaitTicks == 0, "immediate and simultaneous unlocks");
+        Check(items[2].WaitTicks == TimeSpan.FromHours(1).Ticks && items[3].WaitTicks == TimeSpan.FromHours(1).Ticks, "exact gaps");
+        Check(ScheduleTiming.HasValidTiming(items), "valid timing");
+        items[2].WaitTicks++;
+        Check(!ScheduleTiming.HasValidTiming(items), "reject changed gap");
+        items[2].WaitTicks--;
+
+        var plan = new AchievementSchedule { GameId = 123, AccountId = 456, SourceId = 789, Position = 2,
+            ElapsedTicks = TimeSpan.FromMinutes(10).Ticks, Items = items };
+        var serializer = new XmlSerializer(typeof(AchievementSchedule));
+        using var buffer = new MemoryStream();
+        serializer.Serialize(buffer, plan);
+        buffer.Position = 0;
+        var restored = (AchievementSchedule)serializer.Deserialize(buffer);
+        Check(restored.Position == 2 && restored.ElapsedTicks == TimeSpan.FromMinutes(10).Ticks &&
+            ScheduleTiming.HasValidTiming(restored.Items), "paused schedule round trip");
+        restored.Items[0].SourceTime = 0;
+        Check(!ScheduleTiming.HasValidTiming(restored.Items), "reject missing time");
+
+        var large = ScheduleTiming.Order(new[] {
+            new ScheduledAchievement { Id = "earlier", SourceTime = 1 },
+            new ScheduledAchievement { Id = "later", SourceTime = uint.MaxValue }
+        });
+        Check(large[1].WaitTicks == TimeSpan.FromSeconds((long)uint.MaxValue - 1).Ticks, "long interval");
+        Console.WriteLine("Schedule tests passed.");
+
+        PaletteTests();
+        Console.WriteLine("Palette tests passed.");
+
+        WaitAdjustmentTests();
+        Console.WriteLine("Wait adjustment tests passed.");
+
+        AutoResumeTests();
+        Console.WriteLine("Auto-resume tests passed.");
+
+        SortingTests();
+        Console.WriteLine("Sorting tests passed.");
+
+        KeyValueTests();
+        Console.WriteLine("KeyValue tests passed.");
+    }
+
+    private static void PaletteTests()
+    {
+        foreach (var (name, p) in new[] { ("light", SAM.UI.Palette.Light), ("dark", SAM.UI.Palette.Dark) })
+        {
+            void AtLeast(string what, System.Drawing.Color a, System.Drawing.Color b, double min) =>
+                Check(SAM.UI.Contrast.Ratio(a, b) >= min, $"{name}: {what} contrast {SAM.UI.Contrast.Ratio(a, b):F2} < {min}");
+
+            foreach (var (label, back) in new[] {
+                ("background", p.Background), ("surface", p.Surface), ("surface hover", p.SurfaceHover),
+                ("hover", p.Hover), ("pressed", p.Pressed), ("selected", p.Selected), ("protected row", p.ProtectedRow) })
+            {
+                AtLeast("text on " + label, p.Text, back, 7.0);
+            }
+            AtLeast("muted text on background", p.TextMuted, p.Background, 4.5);
+            AtLeast("muted text on surface", p.TextMuted, p.Surface, 4.5);
+            AtLeast("accent text on accent", p.AccentText, p.Accent, 4.5);
+            AtLeast("accent text on accent hover", p.AccentText, p.AccentHover, 4.5);
+            AtLeast("accent text on accent pressed", p.AccentText, p.AccentPressed, 4.5);
+            AtLeast("accent on background", p.Accent, p.Background, 3.0);
+            AtLeast("accent on surface", p.Accent, p.Surface, 3.0);
+            AtLeast("error text on surface", p.Danger, p.Surface, 4.5);
+            AtLeast("error text on background", p.Danger, p.Background, 4.5);
+        }
+
+        Check(SAM.UI.Palette.Dark.IsDark && !SAM.UI.Palette.Light.IsDark, "palette flags");
+        Check(SAM.UI.ThemeModeText.Parse("DARK ") == SAM.UI.ThemeMode.Dark && SAM.UI.ThemeModeText.Parse("light") == SAM.UI.ThemeMode.Light, "parse theme");
+        Check(SAM.UI.ThemeModeText.Parse("system") == SAM.UI.ThemeMode.System && SAM.UI.ThemeModeText.Parse(null) == SAM.UI.ThemeMode.System && SAM.UI.ThemeModeText.Parse("junk") == SAM.UI.ThemeMode.System, "unknown theme falls back to system");
+        foreach (SAM.UI.ThemeMode m in Enum.GetValues(typeof(SAM.UI.ThemeMode)))
+        {
+            Check(SAM.UI.ThemeModeText.Parse(SAM.UI.ThemeModeText.ToText(m)) == m, "theme text round trip");
+        }
+        var mixed = SAM.UI.Palette.Mix(System.Drawing.Color.Black, System.Drawing.Color.White, 0.5);
+        Check(mixed.R == 128 && SAM.UI.Palette.Mix(System.Drawing.Color.Black, System.Drawing.Color.White, 0).R == 0, "mix");
+    }
+
+    private static void WaitAdjustmentTests()
+    {
+        const long Hour = 3600;
+        // Gaps: 0, 10 min, 2 h, 90 days (player away), 30 min.
+        uint t = 1_000_000;
+        var items = ScheduleTiming.Order(new[] {
+            new ScheduledAchievement { Id = "a", SourceTime = t },
+            new ScheduledAchievement { Id = "b", SourceTime = t += 600 },
+            new ScheduledAchievement { Id = "c", SourceTime = t += (uint)(2 * Hour) },
+            new ScheduledAchievement { Id = "d", SourceTime = t += (uint)(90 * 24 * Hour) },
+            new ScheduledAchievement { Id = "e", SourceTime = t += 1800 },
+        });
+        var plan = new AchievementSchedule { Items = items };
+        long Wait(int i) => plan.EffectiveWaitTicks(i);
+
+        // Unadjusted (also how files saved before this feature behave): exact source gaps.
+        Check(plan.HasValidSettings() && Wait(3) == TimeSpan.FromDays(90).Ticks && Wait(1) == TimeSpan.FromMinutes(10).Ticks, "default is exact gaps");
+
+        plan.BreakThresholdTicks = TimeSpan.FromHours(6).Ticks;
+        plan.BreakTicks = TimeSpan.FromMinutes(10).Ticks;
+        Check(Wait(3) == TimeSpan.FromMinutes(10).Ticks, "long gap becomes the break");
+        Check(Wait(2) == TimeSpan.FromHours(2).Ticks && Wait(4) == TimeSpan.FromMinutes(30).Ticks, "gaps under threshold unchanged");
+        Check(Wait(0) == 0, "first wait stays zero");
+
+        plan.SpeedFactor = 2;
+        Check(Wait(2) == TimeSpan.FromHours(1).Ticks && Wait(4) == TimeSpan.FromMinutes(15).Ticks, "speed divides normal gaps");
+        Check(Wait(3) == TimeSpan.FromMinutes(10).Ticks, "speed does not change the break");
+
+        plan.BreakThresholdTicks = TimeSpan.FromHours(2).Ticks; // gap of exactly 2 h is not "longer than"
+        Check(Wait(2) == TimeSpan.FromHours(1).Ticks, "threshold is exclusive");
+
+        var s = plan.Summarize();
+        Check(s.OriginalTicks == items.Sum(i => i.WaitTicks) && s.TotalTicks == Enumerable.Range(0, 5).Sum(i => Wait(i)), "summary totals");
+        Check(s.LongestTicks == TimeSpan.FromHours(1).Ticks && s.ShortenedCount == 4, "summary longest and shortened");
+
+        plan.BreakThresholdTicks = 0;
+        plan.SpeedFactor = 1;
+        Check(plan.Summarize().ShortenedCount == 0, "no adjustment shortens nothing");
+
+        Check(new AchievementSchedule { BreakThresholdTicks = 100, BreakTicks = 100 }.HasValidSettings(), "break equal to threshold ok");
+        Check(!new AchievementSchedule { BreakThresholdTicks = 100, BreakTicks = 101 }.HasValidSettings(), "reject break above threshold");
+        Check(!new AchievementSchedule { BreakThresholdTicks = -1 }.HasValidSettings(), "reject negative threshold");
+        Check(!new AchievementSchedule { SpeedFactor = 0.5 }.HasValidSettings(), "reject speed below 1");
+        Check(!new AchievementSchedule { SpeedFactor = double.NaN }.HasValidSettings(), "reject NaN speed");
+        Check(!new AchievementSchedule { SpeedFactor = 5000 }.HasValidSettings(), "reject huge speed");
+
+        // Manual edits: win over break/speed, leave the stored source gap untouched, count separately.
+        plan.BreakThresholdTicks = TimeSpan.FromHours(6).Ticks;
+        plan.BreakTicks = TimeSpan.FromMinutes(10).Ticks;
+        plan.SpeedFactor = 2;
+        long sourceGap = items[3].WaitTicks;
+        items[3].HasOverride = true;
+        items[3].OverrideWaitTicks = TimeSpan.FromMinutes(45).Ticks;
+        items[2].HasOverride = true;
+        items[2].OverrideWaitTicks = TimeSpan.FromDays(3).Ticks; // edits may lengthen too
+        Check(Wait(3) == TimeSpan.FromMinutes(45).Ticks && Wait(2) == TimeSpan.FromDays(3).Ticks, "override wins over break and speed");
+        Check(items[3].WaitTicks == sourceGap && ScheduleTiming.HasValidTiming(items), "source gap untouched by edits");
+        Check(Wait(1) == TimeSpan.FromMinutes(5).Ticks, "unedited rows still use the adjustment");
+        var edited = plan.Summarize();
+        Check(edited.EditedCount == 2 && edited.ShortenedCount == 2, "edited rows counted separately from shortened");
+        Check(plan.HasAnyOverride() && plan.HasValidOverrides(), "valid overrides");
+
+        items[3].OverrideWaitTicks = AchievementSchedule.MinEditedWaitTicks;
+        Check(plan.HasValidOverrides(), "minimum edited wait is allowed");
+        items[3].OverrideWaitTicks = AchievementSchedule.MinEditedWaitTicks - 1;
+        Check(!plan.HasValidOverrides(), "reject edited wait below the minimum");
+        items[3].OverrideWaitTicks = AchievementSchedule.MaxEditedWaitTicks + 1;
+        Check(!plan.HasValidOverrides(), "reject edited wait above the maximum");
+        items[3].OverrideWaitTicks = TimeSpan.FromMinutes(45).Ticks;
+        items[0].HasOverride = true;
+        items[0].OverrideWaitTicks = 0;
+        Check(plan.HasValidOverrides() && Wait(0) == 0, "first entry may be edited to 0");
+        items[0].HasOverride = false;
+
+        var editedWriter = new StringWriter();
+        new XmlSerializer(typeof(AchievementSchedule)).Serialize(editedWriter, plan);
+        var editedBack = (AchievementSchedule)new XmlSerializer(typeof(AchievementSchedule)).Deserialize(new StringReader(editedWriter.ToString()));
+        Check(editedBack.Items[3].HasOverride && editedBack.EffectiveWaitTicks(3) == TimeSpan.FromMinutes(45).Ticks && !editedBack.Items[1].HasOverride, "edits round trip");
+        var noEdits = System.Text.RegularExpressions.Regex.Replace(editedWriter.ToString(), "<(HasOverride|OverrideWaitTicks)>[^<]*</\\1>", "");
+        var legacyEdits = (AchievementSchedule)new XmlSerializer(typeof(AchievementSchedule)).Deserialize(new StringReader(noEdits));
+        Check(!legacyEdits.HasAnyOverride() && legacyEdits.HasValidOverrides(), "file without edits loads with none");
+
+        foreach (var item in items)
+        {
+            item.HasOverride = false;
+            item.OverrideWaitTicks = 0;
+        }
+        plan.BreakThresholdTicks = 0;
+        plan.SpeedFactor = 1;
+
+        // Settings survive saving and loading; a file without them loads unadjusted.
+        var serializer = new XmlSerializer(typeof(AchievementSchedule));
+        plan.BreakThresholdTicks = TimeSpan.FromHours(6).Ticks;
+        plan.BreakTicks = TimeSpan.FromMinutes(10).Ticks;
+        plan.SpeedFactor = 2.5;
+        var writer = new StringWriter();
+        serializer.Serialize(writer, plan);
+        var back = (AchievementSchedule)serializer.Deserialize(new StringReader(writer.ToString()));
+        Check(back.BreakThresholdTicks == plan.BreakThresholdTicks && back.BreakTicks == plan.BreakTicks && back.SpeedFactor == 2.5, "settings round trip");
+        Check(ScheduleTiming.HasValidTiming(back.Items), "stored source gaps still exact");
+
+        var legacyXml = System.Text.RegularExpressions.Regex.Replace(writer.ToString(), "<(BreakThresholdTicks|BreakTicks|SpeedFactor)>[^<]*</\\1>", "");
+        var legacy = (AchievementSchedule)serializer.Deserialize(new StringReader(legacyXml));
+        Check(legacy.HasValidSettings() && legacy.SpeedFactor == 1.0 && legacy.EffectiveWaitTicks(3) == legacy.Items[3].WaitTicks, "legacy file loads unadjusted");
+    }
+
+    private static void AutoResumeTests()
+    {
+        var serializer = new XmlSerializer(typeof(AchievementSchedule));
+        var items = ScheduleTiming.Order(new[] {
+            new ScheduledAchievement { Id = "a", SourceTime = 100 },
+            new ScheduledAchievement { Id = "b", SourceTime = 200 },
+        });
+
+        AchievementSchedule RoundTrip(AchievementSchedule s, out string xml)
+        {
+            using var w = new StringWriter();
+            serializer.Serialize(w, s);
+            xml = w.ToString();
+            return (AchievementSchedule)serializer.Deserialize(new StringReader(xml));
+        }
+
+        var active = RoundTrip(new AchievementSchedule { Position = 1, Active = true, Items = items }, out string xml);
+        Check(active.Active && active.ShouldAutoResume(), "active schedule round trip resumes");
+
+        // The picker reads these exact XPaths (SAM.Picker GamePicker.IsScheduleActive).
+        var nav = new System.Xml.XPath.XPathDocument(new StringReader(xml)).CreateNavigator();
+        Check(nav.SelectSingleNode("/AchievementSchedule/Active")?.ValueAsBoolean == true, "picker xpath: Active");
+        Check(nav.SelectSingleNode("/AchievementSchedule/Position")?.ValueAsInt == 1, "picker xpath: Position");
+        Check(Convert.ToInt32(nav.Evaluate("count(/AchievementSchedule/Items/ScheduledAchievement)")) == 2, "picker xpath: Items");
+
+        Check(!new AchievementSchedule { Position = 2, Active = true, Items = items }.ShouldAutoResume(), "completed schedule does not resume");
+        Check(!new AchievementSchedule { Position = 0, Active = false, Items = items }.ShouldAutoResume(), "paused schedule does not resume");
+
+        // Files saved before the Active flag existed load as paused.
+        string legacy = xml.Replace("<Active>true</Active>", "");
+        Check(!legacy.Contains("<Active>"), "legacy fixture has no Active element");
+        var old = (AchievementSchedule)serializer.Deserialize(new StringReader(legacy));
+        Check(!old.Active && !old.ShouldAutoResume() && old.Position == 1, "legacy file loads paused");
+    }
+
+    private static void SortingTests()
+    {
+        var rows = new[] {
+            new ScheduleRowKey { Order = 0, Name = "Zeta", SourceTime = 100, WaitTicks = 0 },
+            new ScheduleRowKey { Order = 1, Name = "alpha", SourceTime = 300, WaitTicks = 50 },
+            new ScheduleRowKey { Order = 2, Name = "Mid", SourceTime = 300, WaitTicks = 0 },
+            new ScheduleRowKey { Order = 3, IsSkipped = true, Name = "Aardvark" },
+            new ScheduleRowKey { Order = 4, IsSkipped = true, Name = "Already" },
+        };
+
+        string Sorted(ScheduleColumn column, bool descending)
+        {
+            var copy = (ScheduleRowKey[])rows.Clone();
+            Array.Sort(copy, (a, b) => ScheduleSorting.Compare(a, b, column, descending));
+            return string.Join(",", Array.ConvertAll(copy, r => r.Order.ToString()));
+        }
+
+        Check(Sorted(ScheduleColumn.Achievement, false) == "1,2,0,3,4", "name ascending, case-insensitive, skipped last");
+        Check(Sorted(ScheduleColumn.Achievement, true) == "0,2,1,3,4", "name descending keeps skipped last in order");
+        Check(Sorted(ScheduleColumn.SourceTime, false) == "0,1,2,3,4", "time ascending, ties by schedule order");
+        Check(Sorted(ScheduleColumn.SourceTime, true) == "1,2,0,3,4", "time descending, ties by schedule order");
+        Check(Sorted(ScheduleColumn.Wait, false) == "0,2,1,3,4", "wait ascending");
+        Check(Sorted(ScheduleColumn.Wait, true) == "1,0,2,3,4", "wait descending");
+    }
+
+    private static void KeyValueTests()
+    {
+        byte[] Schema()
+        {
+            var s = new MemoryStream();
+            void Str(string v) { var b = Encoding.UTF8.GetBytes(v); s.Write(b, 0, b.Length); s.WriteByte(0); }
+            void Key(KeyValueType t, string name) { s.WriteByte((byte)t); Str(name); }
+            Key(KeyValueType.None, "480");
+            Key(KeyValueType.None, "stats");
+            Key(KeyValueType.String, "Name"); Str("välue");
+            Key(KeyValueType.Int32, "int"); s.Write(BitConverter.GetBytes(-42), 0, 4);
+            Key(KeyValueType.UInt64, "big"); s.Write(BitConverter.GetBytes(0x1_0000_0007UL), 0, 8);
+            Key(KeyValueType.Float32, "f"); s.Write(BitConverter.GetBytes(1.5f), 0, 4);
+            Key(KeyValueType.String, "empty"); Str("");
+            Key(KeyValueType.String, "dup"); Str("first");
+            Key(KeyValueType.String, "DUP"); Str("second");
+            s.WriteByte((byte)KeyValueType.End);
+            s.WriteByte((byte)KeyValueType.End);
+            s.WriteByte((byte)KeyValueType.End);
+            return s.ToArray();
+        }
+
+        var data = Schema();
+        var kv = new KeyValue();
+        Check(kv.ReadAsBinary(data), "parse schema");
+        var stats = kv["480"]["STATS"];
+        Check(stats.Valid && stats.Children.Count == 7, "nested lookup is case-insensitive");
+        Check(stats["name"].AsString("") == "välue", "utf-8 string");
+        Check(stats["int"].AsInteger(0) == -42, "int32");
+        Check((ulong)stats["big"].Value == 0x1_0000_0007UL && stats["big"].AsInteger(0) == 7, "uint64");
+        Check(stats["f"].AsFloat(0) == 1.5f, "float32");
+        Check(stats["empty"].Valid && stats["empty"].AsString("x") == "", "empty string");
+        Check(stats["dup"].AsString("") == "first", "duplicate keys: first wins, no throw");
+        Check(!stats["missing"].Valid && !stats["missing"]["deeper"].Valid, "missing keys are invalid");
+
+        var stream = new KeyValue();
+        Check(stream.ReadAsBinary(new MemoryStream(data)) && stream["480"]["stats"]["int"].AsInteger(0) == -42, "stream overload");
+
+        Check(!new KeyValue().ReadAsBinary(data.AsSpan(0, data.Length - 1).ToArray()), "reject truncated data");
+        Check(!new KeyValue().ReadAsBinary(new byte[] { (byte)KeyValueType.String, (byte)'a' }), "reject unterminated string");
+        Check(!new KeyValue().ReadAsBinary(new byte[] { (byte)KeyValueType.Int32, (byte)'a', 0, 1, 2 }), "reject short int32");
+        Check(!new KeyValue().ReadAsBinary(new byte[] { (byte)KeyValueType.WideString, (byte)'a', 0, 0, 8 }), "reject wstring");
+        Check(!new KeyValue().ReadAsBinary(new byte[] { 0x42, 0 }), "reject unknown type");
+        Check(!new KeyValue().ReadAsBinary(Array.Empty<byte>()), "reject empty");
+    }
+}

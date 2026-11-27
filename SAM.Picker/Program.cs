@@ -32,7 +32,7 @@ namespace SAM.Picker
         {
             if (API.Steam.GetInstallPath() == Application.StartupPath)
             {
-                MessageBox.Show(
+                SAM.UI.ThemedMessageBox.Show(
                     "This tool declines to being run from the Steam directory.",
                     "Error",
                     MessageBoxButtons.OK,
@@ -50,7 +50,7 @@ namespace SAM.Picker
                 {
                     if (string.IsNullOrEmpty(e.Message) == false)
                     {
-                        MessageBox.Show(
+                        SAM.UI.ThemedMessageBox.Show(
                             "Steam is not running. Please start Steam then run this tool again.\n\n" +
                             "(" + e.Message + ")",
                             "Error",
@@ -59,7 +59,7 @@ namespace SAM.Picker
                     }
                     else
                     {
-                        MessageBox.Show(
+                        SAM.UI.ThemedMessageBox.Show(
                             "Steam is not running. Please start Steam then run this tool again.",
                             "Error",
                             MessageBoxButtons.OK,
@@ -69,7 +69,7 @@ namespace SAM.Picker
                 }
                 catch (DllNotFoundException)
                 {
-                    MessageBox.Show(
+                    SAM.UI.ThemedMessageBox.Show(
                         "You've caused an exceptional error!",
                         "Error",
                         MessageBoxButtons.OK,

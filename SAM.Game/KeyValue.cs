@@ -23,7 +23,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
+using System.Text;
 
 namespace SAM.Game
 {
@@ -37,24 +37,34 @@ namespace SAM.Game
 
         public List<KeyValue> Children = null;
 
+        // Case-insensitive name lookup, built on first use. Children is only populated by the
+        // parser, so the index never goes stale. First occurrence wins on duplicate names
+        // (the previous SingleOrDefault scan threw on duplicates and was O(n) per lookup).
+        private Dictionary<string, KeyValue> _ChildIndex;
+
         public KeyValue this[string key]
         {
             get
             {
-                if (this.Children == null)
+                if (this.Children == null || key == null)
                 {
                     return _Invalid;
                 }
 
-                var child = this.Children.SingleOrDefault(
-                    c => string.Compare(c.Name, key, StringComparison.InvariantCultureIgnoreCase) == 0);
-
-                if (child == null)
+                if (this._ChildIndex == null)
                 {
-                    return _Invalid;
+                    var index = new Dictionary<string, KeyValue>(this.Children.Count, StringComparer.OrdinalIgnoreCase);
+                    foreach (var child in this.Children)
+                    {
+                        if (child.Name != null && index.ContainsKey(child.Name) == false)
+                        {
+                            index.Add(child.Name, child);
+                        }
+                    }
+                    this._ChildIndex = index;
                 }
 
-                return child;
+                return this._ChildIndex.TryGetValue(key, out var result) == true ? result : _Invalid;
             }
         }
 
@@ -203,120 +213,167 @@ namespace SAM.Game
                 return null;
             }
 
+            byte[] data;
             try
             {
                 using (var input = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
                 {
-                    KeyValue kv = new();
-                    if (kv.ReadAsBinary(input) == false)
+                    data = new byte[input.Length];
+                    int offset = 0;
+                    while (offset < data.Length)
                     {
-                        return null;
+                        int read = input.Read(data, offset, data.Length - offset);
+                        if (read <= 0)
+                        {
+                            return null;
+                        }
+                        offset += read;
                     }
-                    return kv;
                 }
             }
             catch (Exception)
             {
                 return null;
             }
+
+            KeyValue kv = new();
+            return kv.ReadAsBinary(data) == true ? kv : null;
         }
 
         public bool ReadAsBinary(Stream input)
         {
-            this.Children = new();
+            using (MemoryStream buffer = new())
+            {
+                input.CopyTo(buffer);
+                return this.ReadAsBinary(buffer.ToArray());
+            }
+        }
+
+        // Parses the whole buffer in memory; the old Stream-based reader issued a Read call and a
+        // string decode for every single byte of every name/value.
+        public bool ReadAsBinary(byte[] data)
+        {
             try
             {
-                while (true)
-                {
-                    var type = (KeyValueType)input.ReadValueU8();
-
-                    if (type == KeyValueType.End)
-                    {
-                        break;
-                    }
-
-                    KeyValue current = new()
-                    {
-                        Type = type,
-                        Name = input.ReadStringUnicode(),
-                    };
-
-                    switch (type)
-                    {
-                        case KeyValueType.None:
-                        {
-                            current.ReadAsBinary(input);
-                            break;
-                        }
-
-                        case KeyValueType.String:
-                        {
-                            current.Valid = true;
-                            current.Value = input.ReadStringUnicode();
-                            break;
-                        }
-
-                        case KeyValueType.WideString:
-                        {
-                            throw new FormatException("wstring is unsupported");
-                        }
-
-                        case KeyValueType.Int32:
-                        {
-                            current.Valid = true;
-                            current.Value = input.ReadValueS32();
-                            break;
-                        }
-
-                        case KeyValueType.UInt64:
-                        {
-                            current.Valid = true;
-                            current.Value = input.ReadValueU64();
-                            break;
-                        }
-
-                        case KeyValueType.Float32:
-                        {
-                            current.Valid = true;
-                            current.Value = input.ReadValueF32();
-                            break;
-                        }
-
-                        case KeyValueType.Color:
-                        {
-                            current.Valid = true;
-                            current.Value = input.ReadValueU32();
-                            break;
-                        }
-
-                        case KeyValueType.Pointer:
-                        {
-                            current.Valid = true;
-                            current.Value = input.ReadValueU32();
-                            break;
-                        }
-
-                        default:
-                        {
-                            throw new FormatException();
-                        }
-                    }
-
-                    if (input.Position >= input.Length)
-                    {
-                        throw new FormatException();
-                    }
-
-                    this.Children.Add(current);
-                }
-
-                this.Valid = true;
-                return input.Position == input.Length;
+                int position = 0;
+                this.ReadChildren(data, ref position);
+                return position == data.Length;
             }
-            catch (Exception)
+            catch (Exception e) when (e is FormatException || e is ArgumentException || e is IndexOutOfRangeException)
             {
                 return false;
             }
+        }
+
+        private void ReadChildren(byte[] data, ref int position)
+        {
+            this.Children = new();
+            while (true)
+            {
+                if (position >= data.Length)
+                {
+                    throw new FormatException("unexpected end of data");
+                }
+
+                var type = (KeyValueType)data[position++];
+                if (type == KeyValueType.End)
+                {
+                    break;
+                }
+
+                KeyValue current = new()
+                {
+                    Type = type,
+                    Name = ReadString(data, ref position),
+                };
+
+                switch (type)
+                {
+                    case KeyValueType.None:
+                    {
+                        current.ReadChildren(data, ref position);
+                        break;
+                    }
+
+                    case KeyValueType.String:
+                    {
+                        current.Valid = true;
+                        current.Value = ReadString(data, ref position);
+                        break;
+                    }
+
+                    case KeyValueType.WideString:
+                    {
+                        throw new FormatException("wstring is unsupported");
+                    }
+
+                    case KeyValueType.Int32:
+                    {
+                        current.Valid = true;
+                        current.Value = BitConverter.ToInt32(Take(data, ref position, 4), position - 4);
+                        break;
+                    }
+
+                    case KeyValueType.UInt64:
+                    {
+                        current.Valid = true;
+                        current.Value = BitConverter.ToUInt64(Take(data, ref position, 8), position - 8);
+                        break;
+                    }
+
+                    case KeyValueType.Float32:
+                    {
+                        current.Valid = true;
+                        current.Value = BitConverter.ToSingle(Take(data, ref position, 4), position - 4);
+                        break;
+                    }
+
+                    case KeyValueType.Color:
+                    case KeyValueType.Pointer:
+                    {
+                        current.Valid = true;
+                        current.Value = BitConverter.ToUInt32(Take(data, ref position, 4), position - 4);
+                        break;
+                    }
+
+                    default:
+                    {
+                        throw new FormatException();
+                    }
+                }
+
+                if (position >= data.Length)
+                {
+                    throw new FormatException();
+                }
+
+                this.Children.Add(current);
+            }
+
+            this.Valid = true;
+        }
+
+        private static byte[] Take(byte[] data, ref int position, int count)
+        {
+            if (data.Length - position < count)
+            {
+                throw new FormatException("unexpected end of data");
+            }
+            position += count;
+            return data;
+        }
+
+        private static string ReadString(byte[] data, ref int position)
+        {
+            int end = Array.IndexOf(data, (byte)0, position);
+            if (end < 0)
+            {
+                throw new FormatException("unterminated string");
+            }
+
+            string value = end == position ? "" : Encoding.UTF8.GetString(data, position, end - position);
+            position = end + 1;
+            return value;
         }
     }
 }

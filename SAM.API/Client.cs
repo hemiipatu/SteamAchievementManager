@@ -145,11 +145,13 @@ namespace SAM.API
             while (Steam.GetCallback(this._Pipe, out message, out _) == true)
             {
                 var callbackId = message.Id;
-                foreach (ICallback callback in this._Callbacks.Where(
-                    candidate => candidate.Id == callbackId &&
-                                 candidate.IsServer == server))
+                for (int i = 0; i < this._Callbacks.Count; i++)
                 {
-                    callback.Run(message.ParamPointer);
+                    var callback = this._Callbacks[i];
+                    if (callback.Id == callbackId && callback.IsServer == server)
+                    {
+                        callback.Run(message.ParamPointer);
+                    }
                 }
                 Steam.FreeLastCallback(this._Pipe);
             }

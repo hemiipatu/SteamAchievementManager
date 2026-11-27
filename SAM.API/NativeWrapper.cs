@@ -21,7 +21,7 @@
  */
 
 using System;
-using System.Collections.Generic;
+using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 
 namespace SAM.API
@@ -49,32 +49,22 @@ namespace SAM.API
                 typeof(TNativeFunctions));
         }
 
-        private readonly Dictionary<IntPtr, Delegate> _FunctionCache = new();
+        // Concurrent: wrappers are called from both the UI thread and background workers.
+        private readonly ConcurrentDictionary<IntPtr, Delegate> _FunctionCache = new();
 
         protected Delegate GetDelegate<TDelegate>(IntPtr pointer)
         {
-            if (this._FunctionCache.TryGetValue(pointer, out var function) == false)
-            {
-                function = Marshal.GetDelegateForFunctionPointer(pointer, typeof(TDelegate));
-                this._FunctionCache[pointer] = function;
-            }
-            return function;
+            return this._FunctionCache.GetOrAdd(
+                pointer,
+                p => Marshal.GetDelegateForFunctionPointer(p, typeof(TDelegate)));
         }
 
         protected TDelegate GetFunction<TDelegate>(IntPtr pointer)
             where TDelegate : class
         {
+            // Always invoke the typed delegate directly; Delegate.DynamicInvoke goes through
+            // reflection, allocates an argument array and boxes every value on each call.
             return (TDelegate)((object)this.GetDelegate<TDelegate>(pointer));
-        }
-
-        protected void Call<TDelegate>(IntPtr pointer, params object[] args)
-        {
-            this.GetDelegate<TDelegate>(pointer).DynamicInvoke(args);
-        }
-
-        protected TReturn Call<TReturn, TDelegate>(IntPtr pointer, params object[] args)
-        {
-            return (TReturn)this.GetDelegate<TDelegate>(pointer).DynamicInvoke(args);
         }
     }
 }

@@ -28,8 +28,9 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net;
+using System.Threading.Tasks;
 using System.Windows.Forms;
-using static SAM.Game.InvariantShorthand;
+using static SAM.UI.InvariantShorthand;
 using APITypes = SAM.API.Types;
 
 namespace SAM.Game
@@ -39,9 +40,21 @@ namespace SAM.Game
         private readonly long _GameId;
         private readonly API.Client _SteamClient;
 
-        private readonly WebClient _IconDownloader = new();
+        private const int MaxConcurrentIconDownloads = 4;
 
-        private readonly List<Stats.AchievementInfo> _IconQueue = new();
+        // Icon keys (file names) waiting to be downloaded, plus every key queued or in flight so a
+        // key is never queued twice. Waiters map a key to the *currently displayed* achievements
+        // that need it; it is rebuilt whenever the list is rebuilt.
+        private readonly Queue<string> _IconQueue = new();
+        private readonly HashSet<string> _IconsRequested = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, List<Stats.AchievementInfo>> _IconWaiters = new(StringComparer.OrdinalIgnoreCase);
+        private int _ActiveIconDownloads;
+
+        // Achievement state as last read from Steam; filtering works on this instead of
+        // querying Steam again for every achievement on each keystroke.
+        private readonly List<Stats.AchievementInfo> _Achievements = new();
+        private readonly System.Windows.Forms.Timer _FilterTimer;
+
         private readonly List<Stats.StatDefinition> _StatDefinitions = new();
 
         private readonly List<Stats.AchievementDefinition> _AchievementDefinitions = new();
@@ -49,11 +62,16 @@ namespace SAM.Game
         private readonly BindingList<Stats.StatInfo> _Statistics = new();
 
         private readonly API.Callbacks.UserStatsReceived _UserStatsReceivedCallback;
+        private readonly API.Callbacks.UserStatsStored _UserStatsStoredCallback;
+        private ScheduleDialog _ScheduleDialog;
+        private bool _AutoResumeChecked;
 
         //private API.Callback<APITypes.UserStatsStored> UserStatsStoredCallback;
 
         public Manager(long gameId, API.Client client)
         {
+            SAM.UI.Theme.Initialize();
+            this.Font = SAM.UI.Theme.MakeFont(9f);
             this.InitializeComponent();
 
             this._MainTabControl.SelectedTab = this._AchievementsTabPage;
@@ -86,7 +104,13 @@ namespace SAM.Game
             this._GameId = gameId;
             this._SteamClient = client;
 
-            this._IconDownloader.DownloadDataCompleted += this.OnIconDownload;
+            // Debounce the search box so the list is rebuilt once typing pauses, not per key.
+            this._FilterTimer = new(this.components) { Interval = 250 };
+            this._FilterTimer.Tick += (sender, e) =>
+            {
+                this._FilterTimer.Stop();
+                this.GetAchievements();
+            };
 
             string name = this._SteamClient.SteamApps001.GetAppData((uint)this._GameId, "name");
             if (name != null)
@@ -101,74 +125,112 @@ namespace SAM.Game
             this._UserStatsReceivedCallback = client.CreateAndRegisterCallback<API.Callbacks.UserStatsReceived>();
             this._UserStatsReceivedCallback.OnRun += this.OnUserStatsReceived;
 
+            this._UserStatsStoredCallback = client.CreateAndRegisterCallback<API.Callbacks.UserStatsStored>();
+            this._UserStatsStoredCallback.OnRun += this.OnUserStatsStored;
+
+            this._ScheduleButton = new ToolStripButton("Schedule")
+            {
+                ToolTipText = "Schedule achievements using another player's unlock times.",
+            };
+            this._ScheduleButton.Click += this.OnSchedule;
+            this._MainToolStrip.Items.Add(this._ScheduleButton);
+
+            this.FormClosing += this.OnManagerClosing;
+
             //this.UserStatsStoredCallback = new API.Callback(1102, new API.Callback.CallbackFunction(this.OnUserStatsStored));
+
+            this.InitializeModernUI(name ?? ("App " + this._GameId.ToString(CultureInfo.InvariantCulture)));
 
             this.RefreshStats();
         }
 
-        private void AddAchievementIcon(Stats.AchievementInfo info, Image icon)
+        private static string GetIconKey(Stats.AchievementInfo info)
         {
-            if (icon == null)
+            // Always the colour icon: locked achievements are shown faded instead of with Steam's grey icon.
+            return string.IsNullOrEmpty(info.IconNormal) == false ? info.IconNormal : info.IconLocked;
+        }
+
+        private void DownloadNextIcons()
+        {
+            while (this._ActiveIconDownloads < MaxConcurrentIconDownloads && this._IconQueue.Count > 0)
             {
-                info.ImageIndex = 0;
+                var key = this._IconQueue.Dequeue();
+                if (this._IconWaiters.ContainsKey(key) == false)
+                {
+                    // Nothing displayed needs this icon any more (filtered out); allow it to be
+                    // queued again later instead of downloading it now.
+                    this._IconsRequested.Remove(key);
+                    continue;
+                }
+
+                this._ActiveIconDownloads++;
+                this.DownloadIcon(key);
+            }
+
+            int pending = this._IconQueue.Count + this._ActiveIconDownloads;
+            string text = $"loading {pending} icons";
+            if (this._DownloadStatusLabel.Text != text)
+            {
+                this._DownloadStatusLabel.Text = text;
+            }
+            // Available (not Visible): the status bar itself is hidden; the header shows this.
+            if (this._DownloadStatusLabel.Available != pending > 0)
+            {
+                this._DownloadStatusLabel.Available = pending > 0;
+            }
+        }
+
+        private async void DownloadIcon(string key)
+        {
+            Bitmap bitmap = null;
+            long gameId = this._GameId;
+            var size = this._AchievementImageList.ImageSize;
+            try
+            {
+                // Disk cache first, then Steam's CDN (several hosts, with retries); decoding and
+                // scaling happen on a worker thread. The await resumes on the UI thread.
+                bitmap = await Task.Run(() => IconCache.LoadAsync(gameId, key, size));
+            }
+            catch (Exception)
+            {
+                bitmap?.Dispose();
+                bitmap = null;
+            }
+            finally
+            {
+                this._ActiveIconDownloads--;
+            }
+
+            if (this.IsDisposed == true || this.Disposing == true)
+            {
+                bitmap?.Dispose();
+                return;
+            }
+
+            this._IconWaiters.TryGetValue(key, out var waiters);
+            this._IconWaiters.Remove(key);
+
+            if (bitmap == null)
+            {
+                // Every host and retry failed. Forget the request so the icon is tried again the
+                // next time the list is rebuilt (filter, refresh), instead of staying blank.
+                this._IconsRequested.Remove(key);
             }
             else
             {
-                info.ImageIndex = this._AchievementImageList.Images.Count;
-                this._AchievementImageList.Images.Add(info.IsAchieved == true ? info.IconNormal : info.IconLocked, icon);
-            }
-        }
-
-        private void OnIconDownload(object sender, DownloadDataCompletedEventArgs e)
-        {
-            if (e.Error == null && e.Cancelled == false)
-            {
-                var info = (Stats.AchievementInfo)e.UserState;
-
-                Bitmap bitmap;
-                try
+                int imageIndex = this._AchievementImageList.Images.Count;
+                this._AchievementImageList.Images.Add(key, bitmap);
+                if (waiters != null)
                 {
-                    using (MemoryStream stream = new())
+                    foreach (var info in waiters)
                     {
-                        stream.Write(e.Result, 0, e.Result.Length);
-                        bitmap = new(stream);
+                        info.ImageIndex = imageIndex;
                     }
+                    this._AchievementListView.Invalidate();
                 }
-                catch (Exception)
-                {
-                    bitmap = null;
-                }
-
-                this.AddAchievementIcon(info, bitmap);
-                this._AchievementListView.Update();
             }
 
-            this.DownloadNextIcon();
-        }
-
-        private void DownloadNextIcon()
-        {
-            if (this._IconQueue.Count == 0)
-            {
-                this._DownloadStatusLabel.Visible = false;
-                return;
-            }
-
-            if (this._IconDownloader.IsBusy == true)
-            {
-                return;
-            }
-
-            this._DownloadStatusLabel.Text = $"Downloading {this._IconQueue.Count} icons...";
-            this._DownloadStatusLabel.Visible = true;
-
-            var info = this._IconQueue[0];
-            this._IconQueue.RemoveAt(0);
-
-
-            this._IconDownloader.DownloadDataAsync(
-                new Uri(_($"https://cdn.steamstatic.com/steamcommunity/public/images/apps/{this._GameId}/{(info.IsAchieved == true ? info.IconNormal : info.IconLocked)}")),
-                info);
+            this.DownloadNextIcons();
         }
 
         private static string TranslateError(int id) => id switch
@@ -216,7 +278,7 @@ namespace SAM.Game
                     return false;
                 }
             }
-            catch (Exception e)
+            catch (Exception)
             {
                 return false;
             }
@@ -366,6 +428,17 @@ namespace SAM.Game
 
         private void OnUserStatsReceived(APITypes.UserStatsReceived param)
         {
+            if (param.GameId != (ulong)this._GameId)
+            {
+                return;
+            }
+
+            if (param.SteamIdUser != this._SteamClient.SteamUser.GetSteamId())
+            {
+                this._ScheduleDialog?.OnUserStatsReceived(param);
+                return;
+            }
+
             if (param.Result != 1)
             {
                 this._GameStatusLabel.Text = $"Error while retrieving stats: {TranslateError(param.Result)}";
@@ -382,13 +455,14 @@ namespace SAM.Game
 
             try
             {
+                this.LoadAchievements();
                 this.GetAchievements();
             }
             catch (Exception e)
             {
                 this._GameStatusLabel.Text = "Error when handling achievements retrieval.";
                 this.EnableInput();
-                MessageBox.Show(
+                SAM.UI.ThemedMessageBox.Show(
                     "Error when handling achievements retrieval:\n" + e,
                     "Error",
                     MessageBoxButtons.OK,
@@ -404,7 +478,7 @@ namespace SAM.Game
             {
                 this._GameStatusLabel.Text = "Error when handling stats retrieval.";
                 this.EnableInput();
-                MessageBox.Show(
+                SAM.UI.ThemedMessageBox.Show(
                     "Error when handling stats retrieval:\n" + e,
                     "Error",
                     MessageBoxButtons.OK,
@@ -414,11 +488,154 @@ namespace SAM.Game
 
             this._GameStatusLabel.Text = $"Retrieved {this._AchievementListView.Items.Count} achievements and {this._StatisticsDataGridView.Rows.Count} statistics.";
             this.EnableInput();
+            this.TryAutoResumeSchedule();
+        }
+
+        private void OnUserStatsStored(APITypes.UserStatsStored param)
+        {
+            this._ScheduleDialog?.OnUserStatsStored(param);
+        }
+
+        private void OnSchedule(object sender, EventArgs e)
+        {
+            // The schedule window lives as long as this window; reopen it if it was closed.
+            if (this._ScheduleDialog != null)
+            {
+                this.ShowScheduleDialog();
+                return;
+            }
+
+            if (this._AchievementDefinitions.Count == 0 || !this._StoreButton.Enabled)
+            {
+                SAM.UI.ThemedMessageBox.Show(this, "Wait until the game's achievements have loaded.", "Schedule",
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            if (this._Statistics.Any(stat => stat.IsModified) ||
+                this._AchievementListView.Items.Cast<ListViewItem>().Any(item =>
+                    item.Tag is Stats.AchievementInfo info && item.Checked != info.IsAchieved))
+            {
+                SAM.UI.ThemedMessageBox.Show(this, "Commit or discard your pending changes first.", "Schedule",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            if (this.CreateScheduleDialog(interactive: true))
+            {
+                this.ShowScheduleDialog();
+            }
+        }
+
+        private bool CreateScheduleDialog(bool interactive)
+        {
+            var dialog = new ScheduleDialog(this._GameId, this._SteamClient, this._AchievementDefinitions)
+            {
+                Owner = this,
+            };
+            if (dialog.Initialize(interactive) == false)
+            {
+                dialog.Dispose();
+                return false;
+            }
+
+            dialog.AchievementUnlocked += this.OnScheduledAchievementUnlocked;
+            this._ScheduleDialog = dialog;
+            return true;
+        }
+
+        private void ShowScheduleDialog()
+        {
+            if (this._ScheduleDialog.Visible == false)
+            {
+                this._ScheduleDialog.Show();
+            }
+            this._ScheduleDialog.Activate();
+        }
+
+        // Runs once, after this game's stats first load: continue a schedule that was running
+        // when its window or SAM was last closed.
+        private void TryAutoResumeSchedule()
+        {
+            if (this._AutoResumeChecked == true || this._ScheduleDialog != null)
+            {
+                return;
+            }
+            this._AutoResumeChecked = true;
+
+            if (ScheduleDialog.HasAutoResumeSchedule(this._SteamClient.SteamUser.GetSteamId(), this._GameId) == false)
+            {
+                return;
+            }
+
+            // Not interactive: if the schedule is already running in another SAM window, leave it.
+            if (this.CreateScheduleDialog(interactive: false) == false)
+            {
+                return;
+            }
+
+            if (this._ScheduleDialog.ResumeAutomatically() == true)
+            {
+                this.ShowScheduleDialog();
+            }
+        }
+
+        // Reflect a scheduled unlock in the achievement list without asking Steam again. An item
+        // the user has edited (checkbox differs from its saved state) keeps the user's choice.
+        private void OnScheduledAchievementUnlocked(string id)
+        {
+            var info = this._Achievements.FirstOrDefault(a => a.Id == id);
+            if (info == null || info.IsAchieved == true)
+            {
+                return;
+            }
+
+            info.IsAchieved = true;
+            info.UnlockTime = DateTime.Now;
+
+            var item = info.Item;
+            if (item == null || this._AchievementListView.Items.Contains(item) == false)
+            {
+                return; // filtered out; the next rebuild uses the updated state
+            }
+
+            this._IsUpdatingAchievementList = true;
+            try
+            {
+                item.Checked = true;
+                item.SubItems[2].Text = info.UnlockTime.Value.ToString();
+            }
+            finally
+            {
+                this._IsUpdatingAchievementList = false;
+            }
+            this._AchievementListView.Invalidate();
+            this.UpdateSubtitle();
+
+            this.AddAchievementToIconQueue(info); // switch to the unlocked icon
+            this.DownloadNextIcons();
+        }
+
+        private void OnManagerClosing(object sender, FormClosingEventArgs e)
+        {
+            if (e.Cancel == true || this._ScheduleDialog == null)
+            {
+                return;
+            }
+
+            // Saves schedule progress; a running schedule resumes next time this game is opened.
+            if (this._ScheduleDialog.Shutdown(interactive: e.CloseReason == CloseReason.UserClosing) == false)
+            {
+                e.Cancel = true;
+            }
         }
 
         private void RefreshStats()
         {
+            this._FilterTimer.Stop();
             this._AchievementListView.Items.Clear();
+            this._Achievements.Clear();
+            this._IconWaiters.Clear();
             this._StatisticsDataGridView.Rows.Clear();
 
             var steamId = this._SteamClient.SteamUser.GetSteamId();
@@ -428,7 +645,7 @@ namespace SAM.Game
             var callHandle = this._SteamClient.SteamUserStats.RequestUserStats(steamId);
             if (callHandle == API.CallHandle.Invalid)
             {
-                MessageBox.Show(this, "Failed.", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                SAM.UI.ThemedMessageBox.Show(this, "Failed.", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return;
             }
 
@@ -438,21 +655,10 @@ namespace SAM.Game
 
         private bool _IsUpdatingAchievementList;
 
-        private void GetAchievements()
+        // Reads every achievement's state from Steam once per stats refresh.
+        private void LoadAchievements()
         {
-            var textSearch = this._MatchingStringTextBox.Text.Length > 0
-                ? this._MatchingStringTextBox.Text
-                : null;
-
-            this._IsUpdatingAchievementList = true;
-
-            this._AchievementListView.Items.Clear();
-            this._AchievementListView.BeginUpdate();
-            //this.Achievements.Clear();
-
-            bool wantLocked = this._DisplayLockedOnlyButton.Checked == true;
-            bool wantUnlocked = this._DisplayUnlockedOnlyButton.Checked == true;
-
+            this._Achievements.Clear();
             foreach (var def in this._AchievementDefinitions)
             {
                 if (string.IsNullOrEmpty(def.Id) == true)
@@ -468,26 +674,7 @@ namespace SAM.Game
                     continue;
                 }
 
-                bool wanted = (wantLocked == false && wantUnlocked == false) || isAchieved switch
-                {
-                    true => wantUnlocked,
-                    false => wantLocked,
-                };
-                if (wanted == false)
-                {
-                    continue;
-                }
-
-                if (textSearch != null)
-                {
-                    if (def.Name.IndexOf(textSearch, StringComparison.OrdinalIgnoreCase) < 0 &&
-                        def.Description.IndexOf(textSearch, StringComparison.OrdinalIgnoreCase) < 0)
-                    {
-                        continue;
-                    }
-                }
-
-                Stats.AchievementInfo info = new()
+                this._Achievements.Add(new()
                 {
                     Id = def.Id,
                     IsAchieved = isAchieved,
@@ -499,42 +686,88 @@ namespace SAM.Game
                     Permission = def.Permission,
                     Name = def.Name,
                     Description = def.Description,
-                };
+                });
+            }
+        }
 
-                ListViewItem item = new()
+        // Rebuilds the displayed list from the cached state, applying the current filters.
+        private void GetAchievements()
+        {
+            var textSearch = this._AchievementSearch.Text.Trim().Length > 0
+                ? this._AchievementSearch.Text.Trim()
+                : null;
+
+            bool wantLocked = this._DisplayLockedOnlyButton.Checked == true;
+            bool wantUnlocked = this._DisplayUnlockedOnlyButton.Checked == true;
+
+            this._IsUpdatingAchievementList = true;
+            this._AchievementListView.BeginUpdate();
+            try
+            {
+                this._AchievementListView.Items.Clear();
+                this._IconWaiters.Clear();
+
+                List<ListViewItem> items = new(this._Achievements.Count);
+                foreach (var info in this._Achievements)
                 {
-                    Checked = isAchieved,
-                    Tag = info,
-                    Text = info.Name,
-                    BackColor = (def.Permission & 3) == 0 ? Color.Black : Color.FromArgb(64, 0, 0),
-                };
+                    bool wanted = (wantLocked == false && wantUnlocked == false) || info.IsAchieved switch
+                    {
+                        true => wantUnlocked,
+                        false => wantLocked,
+                    };
+                    if (wanted == false)
+                    {
+                        continue;
+                    }
 
-                info.Item = item;
+                    if (textSearch != null &&
+                        (info.Name ?? "").IndexOf(textSearch, StringComparison.OrdinalIgnoreCase) < 0 &&
+                        (info.Description ?? "").IndexOf(textSearch, StringComparison.OrdinalIgnoreCase) < 0)
+                    {
+                        continue;
+                    }
 
-                if (item.Text.StartsWith("#", StringComparison.InvariantCulture) == true)
-                {
-                    item.Text = info.Id;
-                    item.SubItems.Add("");
+                    ListViewItem item = new()
+                    {
+                        Checked = info.IsAchieved,
+                        Tag = info,
+                        Text = info.Name,
+                        BackColor = AchievementRowColor(info.Permission),
+                    };
+
+                    info.Item = item;
+
+                    if (item.Text.StartsWith("#", StringComparison.InvariantCulture) == true)
+                    {
+                        item.Text = info.Id;
+                        item.SubItems.Add("");
+                    }
+                    else
+                    {
+                        item.SubItems.Add(info.Description);
+                    }
+
+                    item.SubItems.Add(info.UnlockTime.HasValue == true
+                        ? info.UnlockTime.Value.ToString()
+                        : "");
+
+                    info.ImageIndex = 0;
+
+                    this.AddAchievementToIconQueue(info);
+                    items.Add(item);
                 }
-                else
-                {
-                    item.SubItems.Add(info.Description);
-                }
 
-                item.SubItems.Add(info.UnlockTime.HasValue == true
-                    ? info.UnlockTime.Value.ToString()
-                    : "");
-
-                info.ImageIndex = 0;
-
-                this.AddAchievementToIconQueue(info, false);
-                this._AchievementListView.Items.Add(item);
+                // Alphabetical, as the old list sorted itself.
+                items.Sort((a, b) => string.Compare(a.Text, b.Text, StringComparison.CurrentCulture));
+                this._AchievementListView.Items.AddRange(items);
+            }
+            finally
+            {
+                this._AchievementListView.EndUpdate();
+                this._IsUpdatingAchievementList = false;
             }
 
-            this._AchievementListView.EndUpdate();
-            this._IsUpdatingAchievementList = false;
-
-            this.DownloadNextIcon();
+            this.DownloadNextIcons();
         }
 
         private void GetStatistics()
@@ -582,23 +815,30 @@ namespace SAM.Game
             }
         }
 
-        private void AddAchievementToIconQueue(Stats.AchievementInfo info, bool startDownload)
+        private void AddAchievementToIconQueue(Stats.AchievementInfo info)
         {
-            int imageIndex = this._AchievementImageList.Images.IndexOfKey(
-                info.IsAchieved == true ? info.IconNormal : info.IconLocked);
+            var key = GetIconKey(info);
+            if (string.IsNullOrEmpty(key) == true)
+            {
+                return; // no icon in the schema; keep the blank image
+            }
 
+            int imageIndex = this._AchievementImageList.Images.IndexOfKey(key);
             if (imageIndex >= 0)
             {
                 info.ImageIndex = imageIndex;
+                return;
             }
-            else
-            {
-                this._IconQueue.Add(info);
 
-                if (startDownload == true)
-                {
-                    this.DownloadNextIcon();
-                }
+            if (this._IconWaiters.TryGetValue(key, out var waiters) == false)
+            {
+                this._IconWaiters[key] = waiters = new();
+            }
+            waiters.Add(info);
+
+            if (this._IconsRequested.Add(key) == true)
+            {
+                this._IconQueue.Enqueue(key);
             }
         }
 
@@ -631,7 +871,7 @@ namespace SAM.Game
             {
                 if (this._SteamClient.SteamUserStats.SetAchievement(info.Id, info.IsAchieved) == false)
                 {
-                    MessageBox.Show(
+                    SAM.UI.ThemedMessageBox.Show(
                         this,
                         $"An error occurred while setting the state for {info.Id}, aborting store.",
                         "Error",
@@ -665,7 +905,7 @@ namespace SAM.Game
                         intStat.Id,
                         intStat.IntValue) == false)
                     {
-                        MessageBox.Show(
+                        SAM.UI.ThemedMessageBox.Show(
                             this,
                             $"An error occurred while setting the value for {stat.Id}, aborting store.",
                             "Error",
@@ -680,7 +920,7 @@ namespace SAM.Game
                         floatStat.Id,
                         floatStat.FloatValue) == false)
                     {
-                        MessageBox.Show(
+                        SAM.UI.ThemedMessageBox.Show(
                             this,
                             $"An error occurred while setting the value for {stat.Id}, aborting store.",
                             "Error",
@@ -722,35 +962,32 @@ namespace SAM.Game
             this.RefreshStats();
         }
 
-        private void OnLockAll(object sender, EventArgs e)
+        // Bulk actions skip protected achievements (they can't be changed anyway).
+        private void SetAllAchievements(Func<bool, bool> newState)
         {
             foreach (ListViewItem item in this._AchievementListView.Items)
             {
-                item.Checked = false;
+                if (item.Tag is Stats.AchievementInfo info && (info.Permission & 3) != 0)
+                {
+                    continue;
+                }
+                item.Checked = newState(item.Checked);
             }
+            this._AchievementListView.Invalidate();
+            this.UpdateSubtitle();
         }
 
-        private void OnInvertAll(object sender, EventArgs e)
-        {
-            foreach (ListViewItem item in this._AchievementListView.Items)
-            {
-                item.Checked = !item.Checked;
-            }
-        }
+        private void OnLockAll(object sender, EventArgs e) => this.SetAllAchievements(state => false);
 
-        private void OnUnlockAll(object sender, EventArgs e)
-        {
-            foreach (ListViewItem item in this._AchievementListView.Items)
-            {
-                item.Checked = true;
-            }
-        }
+        private void OnInvertAll(object sender, EventArgs e) => this.SetAllAchievements(state => !state);
+
+        private void OnUnlockAll(object sender, EventArgs e) => this.SetAllAchievements(state => true);
 
         private bool Store()
         {
             if (this._SteamClient.SteamUserStats.StoreStats() == false)
             {
-                MessageBox.Show(
+                SAM.UI.ThemedMessageBox.Show(
                     this,
                     "An error occurred while storing, aborting.",
                     "Error",
@@ -784,7 +1021,7 @@ namespace SAM.Game
                 return;
             }
 
-            MessageBox.Show(
+            SAM.UI.ThemedMessageBox.Show(
                 this,
                 $"Stored {achievements} achievements and {stats} statistics.",
                 "Information",
@@ -828,7 +1065,7 @@ namespace SAM.Game
 
         private void OnResetAllStats(object sender, EventArgs e)
         {
-            if (MessageBox.Show(
+            if (SAM.UI.ThemedMessageBox.Show(
                 "Are you absolutely sure you want to reset stats?",
                 "Warning",
                 MessageBoxButtons.YesNo,
@@ -837,13 +1074,13 @@ namespace SAM.Game
                 return;
             }
 
-            bool achievementsToo = DialogResult.Yes == MessageBox.Show(
+            bool achievementsToo = DialogResult.Yes == SAM.UI.ThemedMessageBox.Show(
                 "Do you want to reset achievements too?",
                 "Question",
                 MessageBoxButtons.YesNo,
                 MessageBoxIcon.Question);
 
-            if (MessageBox.Show(
+            if (SAM.UI.ThemedMessageBox.Show(
                 "Really really sure?",
                 "Warning",
                 MessageBoxButtons.YesNo,
@@ -854,7 +1091,7 @@ namespace SAM.Game
 
             if (this._SteamClient.SteamUserStats.ResetAllStats(achievementsToo) == false)
             {
-                MessageBox.Show(this, "Failed.", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                SAM.UI.ThemedMessageBox.Show(this, "Failed.", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return;
             }
 
@@ -880,7 +1117,7 @@ namespace SAM.Game
 
             if ((info.Permission & 3) != 0)
             {
-                MessageBox.Show(
+                SAM.UI.ThemedMessageBox.Show(
                     this,
                     "Sorry, but this is a protected achievement and cannot be managed with Steam Achievement Manager.",
                     "Error",
@@ -912,7 +1149,8 @@ namespace SAM.Game
 
         private void OnFilterUpdate(object sender, KeyEventArgs e)
         {
-            this.GetAchievements();
+            this._FilterTimer.Stop();
+            this._FilterTimer.Start();
         }
     }
 }

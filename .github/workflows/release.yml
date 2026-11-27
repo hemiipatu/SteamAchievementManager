@@ -1,0 +1,120 @@
+name: Build and Create Release
+
+on:
+  push:
+    branches:
+      - master
+    paths:
+      - 'SAM.API/**'
+      - 'SAM.Game/**'
+      - 'SAM.Picker/**'
+      - 'SAM.UI/**'
+      - 'SAM.sln'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Generate Version Tag
+        id: versioning
+        shell: bash
+        run: |
+          VERSION="7.0.${{ github.run_number }}"
+          echo "VERSION=$VERSION" >> $GITHUB_OUTPUT
+          echo "TAG_NAME=v$VERSION" >> $GITHUB_OUTPUT
+          echo "Generated release tag: v$VERSION"
+
+      - name: Build
+        env:
+          VERSION: ${{ steps.versioning.outputs.VERSION }}
+        run: >-
+          dotnet build SAM.sln -c Release -p:Platform=x86 -nologo
+          -p:Version=${{ env.VERSION }}
+          -p:FileVersion=${{ env.VERSION }}.0
+          -p:AssemblyVersion=${{ env.VERSION }}.0
+          -p:InformationalVersion=${{ env.VERSION }}
+
+      - name: Run Unit Tests
+        run: dotnet run --project SAM.Tests/ScheduleTests.csproj -c Release
+
+      - name: Package Portable Folder
+        id: package
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.versioning.outputs.VERSION }}
+        run: |
+          # The portable SAM folder: the programs and their settings files, without debug symbols,
+          # user data or caches.
+          $name = "SteamAchievementManager-$env:VERSION"
+          $staging = Join-Path $env:RUNNER_TEMP $name
+          New-Item -ItemType Directory -Path $staging | Out-Null
+          Copy-Item upload/*.exe, upload/*.dll, upload/*.exe.config, LICENSE.txt -Destination $staging
+          git log --format='%h %ad %s' --date=short -n 50 | Out-File (Join-Path $staging 'CHANGES.txt') -Encoding utf8
+          New-Item -ItemType Directory -Path dist | Out-Null
+          $zip = "dist/$name.zip"
+          Compress-Archive -Path "$staging/*" -DestinationPath $zip
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $name.zip" | Out-File dist/sha256sums.txt -Encoding ascii
+
+          $summary = @(
+            "## Steam Achievement Manager $env:VERSION",
+            '',
+            "Portable build: unzip anywhere writable and run ``SAM.Picker.exe`` (Steam must be running).",
+            "When updating, replace the program files and keep the ``data`` folder.",
+            '',
+            '### Files',
+            '',
+            '| File | SHA-256 |',
+            '| :--- | :--- |',
+            "| ``$name.zip`` | ``$hash`` |",
+            '',
+            '### Recent changes',
+            '',
+            (git log --format='- %s (%h)' -n 20)
+          ) -join "`n"
+          $summary | Out-File build_summary.md -Encoding utf8
+          "ZIP=$zip" | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Create Versioned GitHub Release
+        uses: ncipollo/release-action@v1
+        with:
+          tag: ${{ steps.versioning.outputs.TAG_NAME }}
+          commit: ${{ github.sha }}
+          name: "Release ${{ steps.versioning.outputs.TAG_NAME }}"
+          bodyFile: "build_summary.md"
+          artifacts: "${{ steps.package.outputs.ZIP }},dist/sha256sums.txt"
+          allowUpdates: true
+          replacesArtifacts: true
+          makeLatest: true
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Update 'latest' Alias Release
+        uses: ncipollo/release-action@v1
+        with:
+          tag: "latest"
+          commit: ${{ github.sha }}
+          name: "Latest Release (${{ steps.versioning.outputs.TAG_NAME }})"
+          bodyFile: "build_summary.md"
+          artifacts: "${{ steps.package.outputs.ZIP }},dist/sha256sums.txt"
+          allowUpdates: true
+          removeArtifacts: true
+          replacesArtifacts: true
+          makeLatest: false
+          token: ${{ secrets.GITHUB_TOKEN }}

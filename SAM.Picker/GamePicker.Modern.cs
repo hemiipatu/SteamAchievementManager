@@ -1,0 +1,335 @@
+using System;
+using System.Drawing;
+using System.Globalization;
+using System.Windows.Forms;
+using SAM.UI;
+
+namespace SAM.Picker
+{
+    // Windows 11 style layout for the game picker:
+    //   header  - "Library" title with a live count (and short-lived error messages)
+    //             filter chips on the left; search, Add game, Refresh and Theme on the right
+    //   divider - 1px line
+    //   grid    - game cards, scrollbar flush with the window edge
+    internal partial class GamePicker
+    {
+        // A panel that paints through a back buffer, so children moving inside it don't flicker.
+        private sealed class BufferedPanel : Panel
+        {
+            public BufferedPanel()
+            {
+                this.SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint, true);
+            }
+        }
+
+        private SearchBox _SearchBox;
+        private Label _SubtitleLabel;
+        private AddGameBox _AddGameBox;
+        private System.Windows.Forms.Timer _MessageTimer;
+        private string _HeaderMessage;
+
+        private ModernButton CreateFilterChip(string text, ToolStripMenuItem source)
+        {
+            var chip = new ModernButton
+            {
+                Text = text,
+                Kind = ButtonKind.Chip,
+                Checked = source.Checked,
+                Anchor = AnchorStyles.Left,
+            };
+            chip.Click += (sender, e) => source.Checked = chip.Checked;
+            source.CheckedChanged += (sender, e) => chip.Checked = source.Checked;
+            return chip;
+        }
+
+        private static ModernButton CreateIconButton(string glyph, string fallbackText)
+        {
+            return new ModernButton
+            {
+                Kind = ButtonKind.Subtle,
+                Glyph = glyph,
+                Text = Theme.HasGlyphs ? "" : fallbackText,
+            };
+        }
+
+        // Validates an app ID typed into the Add game box and adds the game. Returns null on
+        // success, or a message for the user.
+        private string TryAddGame(string text)
+        {
+            if (uint.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out uint id) == false || id == 0)
+            {
+                return "Enter a Steam app ID (a number, for example 480).";
+            }
+            if (this.OwnsGame(id) == false)
+            {
+                return $"App {id} isn't in your Steam library.";
+            }
+
+            // Reuse the existing add logic (it reads the old text box).
+            this._AddGameTextBox.Text = text;
+            this.OnAddGame(this, EventArgs.Empty);
+            return null;
+        }
+
+        private void UpdateSubtitle()
+        {
+            if (this._HeaderMessage != null)
+            {
+                this._SubtitleLabel.Text = this._HeaderMessage;
+                this._SubtitleLabel.ForeColor = Theme.Current.Danger;
+                return;
+            }
+
+            string text = this._PickerStatusLabel.Text;
+            if (this._DownloadStatusLabel.Available == true)
+            {
+                text += "  ·  " + this._DownloadStatusLabel.Text;
+            }
+            this._SubtitleLabel.Text = text;
+            this._SubtitleLabel.ForeColor = Theme.Current.TextMuted;
+        }
+
+        // Shows a message in red under the title for a few seconds.
+        private void ShowHeaderMessage(string message)
+        {
+            this._HeaderMessage = message;
+            this.UpdateSubtitle();
+            this._MessageTimer.Stop();
+            this._MessageTimer.Start();
+        }
+
+        // Clicking empty parts of the header moves focus off the search box.
+        private void ClearFocusOnClick(Control control)
+        {
+            control.MouseDown += (sender, e) => this._GameGrid.Focus();
+            foreach (Control child in control.Controls)
+            {
+                if (child is Label || child is Panel)
+                {
+                    this.ClearFocusOnClick(child);
+                }
+            }
+        }
+
+        private void InitializeModernUI()
+        {
+            this.SuspendLayout();
+            var tips = new ToolTip(this.components);
+
+            // The old toolbars and status bar are replaced by the header below; their items are
+            // still used by the existing logic.
+            this._PickerToolStrip.Items.Clear();
+            this.Controls.Remove(this._PickerToolStrip);
+            this._PickerStatusStrip.Visible = false;
+
+            // --- Title and live count
+            var title = new Label
+            {
+                Text = "Library",
+                AutoSize = true,
+                Font = Theme.MakeFont(20f, FontStyle.Bold, display: true),
+                Margin = new Padding(0, 0, 0, Theme.S(2)),
+            };
+            this._SubtitleLabel = new Label
+            {
+                AutoSize = true,
+                Tag = "muted",
+                Margin = Padding.Empty,
+            };
+            var titleStack = new FlowLayoutPanel
+            {
+                FlowDirection = FlowDirection.TopDown,
+                WrapContents = false,
+                AutoSize = true,
+                Margin = new Padding(0, 0, 0, Theme.S(16)),
+            };
+            titleStack.Controls.Add(title);
+            titleStack.Controls.Add(this._SubtitleLabel);
+
+            this._MessageTimer = new System.Windows.Forms.Timer(this.components) { Interval = 4000 };
+            this._MessageTimer.Tick += (sender, e) =>
+            {
+                this._MessageTimer.Stop();
+                this._HeaderMessage = null;
+                this.UpdateSubtitle();
+            };
+            this._PickerStatusLabel.TextChanged += (sender, e) => this.UpdateSubtitle();
+            this._DownloadStatusLabel.TextChanged += (sender, e) => this.UpdateSubtitle();
+            this._DownloadStatusLabel.AvailableChanged += (sender, e) => this.UpdateSubtitle();
+            Theme.Changed += (sender, e) => this.UpdateSubtitle();
+
+            // --- Filter chips (left of the toolbar row)
+            var chips = new FlowLayoutPanel
+            {
+                AutoSize = true,
+                WrapContents = false,
+                Margin = Padding.Empty,
+                Anchor = AnchorStyles.Left,
+            };
+            chips.Controls.Add(this.CreateFilterChip("Games", this._FilterGamesMenuItem));
+            chips.Controls.Add(this.CreateFilterChip("Demos", this._FilterDemosMenuItem));
+            chips.Controls.Add(this.CreateFilterChip("Mods", this._FilterModsMenuItem));
+            chips.Controls.Add(this.CreateFilterChip("Other", this._FilterJunkMenuItem));
+
+            // --- Search (right of the chips)
+            int searchWidth = Theme.S(340);
+            this._SearchBox = new SearchBox
+            {
+                Width = searchWidth,
+                Font = Theme.MakeFont(10f),
+                Anchor = AnchorStyles.Right,
+                Margin = new Padding(Theme.S(16), 0, Theme.S(8), 0),
+                Placeholder = "Search your games",
+            };
+            this._SearchBox.TextChanged += (sender, e) =>
+            {
+                this._SearchTimer.Stop();
+                this._SearchTimer.Start();
+            };
+            this._SearchBox.KeyDown += (sender, e) =>
+            {
+                switch (e.KeyCode)
+                {
+                    case Keys.Down:
+                        this._GameGrid.Focus();
+                        e.SuppressKeyPress = true;
+                        break;
+                    case Keys.Enter:
+                        this.OnActivateGame(this, EventArgs.Empty);
+                        e.SuppressKeyPress = true;
+                        break;
+                    case Keys.Escape:
+                        this._SearchBox.Text = "";
+                        e.SuppressKeyPress = true;
+                        break;
+                }
+            };
+
+            // --- Add game: a button that expands into an App ID field. Search and Add game share one
+            // fixed-width slot and the animation only moves the split between them, so nothing
+            // outside the slot (chips, Refresh, Theme) is laid out again while it runs.
+            this._AddGameBox = new AddGameBox
+            {
+                Font = Theme.MakeFont(10f),
+                TryAdd = this.TryAddGame,
+            };
+            this._AddGameBox.SetToolTip(tips);
+            this._AddGameBox.Error += this.ShowHeaderMessage;
+
+            int gap = Theme.S(8);
+            int rowHeight = Theme.S(36);
+            var searchSlot = new BufferedPanel
+            {
+                Size = new Size(searchWidth + gap + this._AddGameBox.CollapsedWidth, rowHeight),
+                Anchor = AnchorStyles.Right,
+                Margin = new Padding(Theme.S(16), 0, Theme.S(8), 0),
+            };
+            this._SearchBox.Margin = Padding.Empty;
+            this._SearchBox.Anchor = AnchorStyles.Top | AnchorStyles.Left;
+            this._SearchBox.RightInset = gap;
+            this._AddGameBox.Anchor = AnchorStyles.Top | AnchorStyles.Left;
+            searchSlot.Controls.Add(this._AddGameBox);
+            searchSlot.Controls.Add(this._SearchBox);
+            searchSlot.Controls.SetChildIndex(this._SearchBox, 0); // on top, covering the add box
+
+            // The add box never moves: it sits at its full width against the right of the slot.
+            // The search box lies on top of it and only its width changes, uncovering the add box's
+            // field as it shrinks and covering it again as it grows (its gap is part of it).
+            this._AddGameBox.SetBounds(searchSlot.Width - this._AddGameBox.ExpandedWidth, 0, this._AddGameBox.ExpandedWidth, rowHeight);
+            void LayoutSearch() =>
+                this._SearchBox.SetBounds(0, 0, Math.Max(Theme.S(120), searchSlot.Width - this._AddGameBox.RevealWidth), rowHeight);
+            LayoutSearch();
+            this._AddGameBox.RevealChanged += (sender, e) => LayoutSearch();
+
+            // --- Refresh (spins while the library reloads) and Theme
+            var refreshButton = CreateIconButton(Glyph.Refresh, "Refresh");
+            var themeButton = CreateIconButton(Glyph.Palette, "Theme");
+            themeButton.Margin = Padding.Empty;
+            tips.SetToolTip(refreshButton, "Reload your library");
+            tips.SetToolTip(themeButton, "Theme");
+
+            void SyncRefresh()
+            {
+                bool idle = this._RefreshGamesButton.Enabled;
+                refreshButton.Enabled = idle;
+                refreshButton.Spinning = idle == false;
+                tips.SetToolTip(refreshButton, idle ? "Reload your library" : "Loading your library...");
+            }
+            SyncRefresh();
+            this._RefreshGamesButton.EnabledChanged += (sender, e) => SyncRefresh();
+            refreshButton.Click += (sender, e) => this.OnRefresh(sender, e);
+
+            ThemeFlyout themeFlyout = null;
+            themeButton.Click += (sender, e) =>
+            {
+                themeFlyout ??= new ThemeFlyout();
+                themeFlyout.ShowNear(themeButton);
+            };
+            this.FormClosed += (sender, e) => themeFlyout?.Dispose();
+
+            var actions = new FlowLayoutPanel
+            {
+                AutoSize = true,
+                WrapContents = false,
+                Margin = Padding.Empty,
+                Anchor = AnchorStyles.Right,
+            };
+            actions.Controls.AddRange(new Control[] { refreshButton, themeButton });
+
+            // --- Header grid: title on its own row; chips | search | actions on the next.
+            var header = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                AutoSize = true,
+                ColumnCount = 3,
+                RowCount = 2,
+                Margin = Padding.Empty,
+                Padding = new Padding(Theme.S(24), Theme.S(20), Theme.S(24), Theme.S(16)),
+            };
+            header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            header.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            header.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            header.Controls.Add(titleStack, 0, 0);
+            header.SetColumnSpan(titleStack, 3);
+            header.Controls.Add(chips, 0, 1);
+            header.Controls.Add(searchSlot, 1, 1);
+            header.Controls.Add(actions, 2, 1);
+
+            // --- Page: header, divider, grid (no side margin, so the scrollbar meets the edge)
+            this._GameGrid.VisibleRangeChanged += this.OnGridVisibleRangeChanged;
+
+            var root = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                ColumnCount = 1,
+                RowCount = 3,
+                Margin = Padding.Empty,
+            };
+            root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 1));
+            root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+
+            this.Controls.Remove(this._GameGrid);
+            this._GameGrid.Dock = DockStyle.Fill;
+            this._GameGrid.Margin = Padding.Empty;
+            root.Controls.Add(header, 0, 0);
+            root.Controls.Add(new Separator { Dock = DockStyle.Fill }, 0, 1);
+            root.Controls.Add(this._GameGrid, 0, 2);
+            this.Controls.Add(root);
+            this.Controls.SetChildIndex(root, 0);
+
+            this.ClearFocusOnClick(header);
+            this.ClearFocusOnClick(root);
+
+            this.StartPosition = FormStartPosition.CenterScreen;
+            this.ClientSize = new Size(Theme.S(1040), Theme.S(720));
+            this.MinimumSize = new Size(Theme.S(860), Theme.S(460));
+            this.ResumeLayout(true);
+
+            this.Shown += (sender, e) => this._SearchBox.Focus();
+            Theme.Attach(this);
+        }
+    }
+}

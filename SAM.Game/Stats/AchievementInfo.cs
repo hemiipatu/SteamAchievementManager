@@ -37,11 +37,22 @@ namespace SAM.Game.Stats
         public string Description;
         public ListViewItem Item;
 
+        // Index of this achievement's icon in the manager's image list (0 = blank placeholder).
+        // Kept here as well as on the row item, which is not attached to a ListView any more.
+        public int IconImageIndex = -1;
+
         #region public int ImageIndex;
         public int ImageIndex
         {
-            get => this.Item.ImageIndex;
-            set => this.Item.ImageIndex = value;
+            get => this.IconImageIndex;
+            set
+            {
+                this.IconImageIndex = value;
+                if (this.Item != null)
+                {
+                    this.Item.ImageIndex = value;
+                }
+            }
         }
         #endregion
     }

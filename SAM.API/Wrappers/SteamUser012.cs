@@ -28,17 +28,6 @@ namespace SAM.API.Wrappers
 {
     public class SteamUser012 : NativeWrapper<ISteamUser012>
     {
-        #region IsLoggedIn
-        [UnmanagedFunctionPointer(CallingConvention.ThisCall)]
-        [return: MarshalAs(UnmanagedType.I1)]
-        private delegate bool NativeLoggedOn(IntPtr self);
-
-        public bool IsLoggedIn()
-        {
-            return this.Call<bool, NativeLoggedOn>(this.Functions.LoggedOn, this.ObjectAddress);
-        }
-        #endregion
-
         #region GetSteamID
         [UnmanagedFunctionPointer(CallingConvention.ThisCall)]
         private delegate void NativeGetSteamId(IntPtr self, out ulong steamId);

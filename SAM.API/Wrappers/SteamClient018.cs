@@ -34,7 +34,7 @@ namespace SAM.API.Wrappers
 
         public int CreateSteamPipe()
         {
-            return this.Call<int, NativeCreateSteamPipe>(this.Functions.CreateSteamPipe, this.ObjectAddress);
+            return this.GetFunction<NativeCreateSteamPipe>(this.Functions.CreateSteamPipe)(this.ObjectAddress);
         }
         #endregion
 
@@ -45,7 +45,7 @@ namespace SAM.API.Wrappers
 
         public bool ReleaseSteamPipe(int pipe)
         {
-            return this.Call<bool, NativeReleaseSteamPipe>(this.Functions.ReleaseSteamPipe, this.ObjectAddress, pipe);
+            return this.GetFunction<NativeReleaseSteamPipe>(this.Functions.ReleaseSteamPipe)(this.ObjectAddress, pipe);
         }
         #endregion
 
@@ -66,8 +66,7 @@ namespace SAM.API.Wrappers
 
         public int ConnectToGlobalUser(int pipe)
         {
-            return this.Call<int, NativeConnectToGlobalUser>(
-                this.Functions.ConnectToGlobalUser,
+            return this.GetFunction<NativeConnectToGlobalUser>(this.Functions.ConnectToGlobalUser)(
                 this.ObjectAddress,
                 pipe);
         }
@@ -79,7 +78,7 @@ namespace SAM.API.Wrappers
 
         public void ReleaseUser(int pipe, int user)
         {
-            this.Call<NativeReleaseUser>(this.Functions.ReleaseUser, this.ObjectAddress, pipe, user);
+            this.GetFunction<NativeReleaseUser>(this.Functions.ReleaseUser)(this.ObjectAddress, pipe, user);
         }
         #endregion
 
@@ -89,7 +88,7 @@ namespace SAM.API.Wrappers
 
         public void SetLocalIPBinding(uint host, ushort port)
         {
-            this.Call<NativeSetLocalIPBinding>(this.Functions.SetLocalIPBinding, this.ObjectAddress, host, port);
+            this.GetFunction<NativeSetLocalIPBinding>(this.Functions.SetLocalIPBinding)(this.ObjectAddress, host, port);
         }
         #endregion
 
@@ -102,8 +101,7 @@ namespace SAM.API.Wrappers
         {
             using (var nativeVersion = NativeStrings.StringToStringHandle(version))
             {
-                IntPtr address = this.Call<IntPtr, NativeGetISteamUser>(
-                    this.Functions.GetISteamUser,
+                IntPtr address = this.GetFunction<NativeGetISteamUser>(this.Functions.GetISteamUser)(
                     this.ObjectAddress,
                     user,
                     pipe,
@@ -131,8 +129,7 @@ namespace SAM.API.Wrappers
         {
             using (var nativeVersion = NativeStrings.StringToStringHandle(version))
             {
-                IntPtr address = this.Call<IntPtr, NativeGetISteamUserStats>(
-                    this.Functions.GetISteamUserStats,
+                IntPtr address = this.GetFunction<NativeGetISteamUserStats>(this.Functions.GetISteamUserStats)(
                     this.ObjectAddress,
                     user,
                     pipe,
@@ -160,8 +157,7 @@ namespace SAM.API.Wrappers
         {
             using (var nativeVersion = NativeStrings.StringToStringHandle(version))
             {
-                IntPtr address = this.Call<IntPtr, NativeGetISteamUtils>(
-                    this.Functions.GetISteamUtils,
+                IntPtr address = this.GetFunction<NativeGetISteamUtils>(this.Functions.GetISteamUtils)(
                     this.ObjectAddress,
                     pipe,
                     nativeVersion.Handle);
@@ -187,8 +183,7 @@ namespace SAM.API.Wrappers
         {
             using (var nativeVersion = NativeStrings.StringToStringHandle(version))
             {
-                IntPtr address = this.Call<IntPtr, NativeGetISteamApps>(
-                    this.Functions.GetISteamApps,
+                IntPtr address = this.GetFunction<NativeGetISteamApps>(this.Functions.GetISteamApps)(
                     user,
                     pipe,
                     nativeVersion.Handle);

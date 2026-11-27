@@ -31,7 +31,6 @@
             this.components = new System.ComponentModel.Container();
             System.Windows.Forms.ToolStripSeparator _ToolStripSeparator1;
             System.Windows.Forms.ToolStripSeparator _ToolStripSeparator2;
-            System.ComponentModel.ComponentResourceManager resources = new System.ComponentModel.ComponentResourceManager(typeof(Manager));
             this._MainToolStrip = new System.Windows.Forms.ToolStrip();
             this._StoreButton = new System.Windows.Forms.ToolStripButton();
             this._ReloadButton = new System.Windows.Forms.ToolStripButton();
@@ -42,9 +41,9 @@
             this._GameStatusLabel = new System.Windows.Forms.ToolStripStatusLabel();
             this._DownloadStatusLabel = new System.Windows.Forms.ToolStripStatusLabel();
             this._CallbackTimer = new System.Windows.Forms.Timer(this.components);
-            this._MainTabControl = new System.Windows.Forms.TabControl();
+            this._MainTabControl = new SAM.UI.HeaderlessTabControl();
             this._AchievementsTabPage = new System.Windows.Forms.TabPage();
-            this._AchievementListView = new SAM.Game.DoubleBufferedListView();
+            this._AchievementListView = new SAM.Game.AchievementList();
             this._AchievementNameColumnHeader = ((System.Windows.Forms.ColumnHeader)(new System.Windows.Forms.ColumnHeader()));
             this._AchievementDescriptionColumnHeader = ((System.Windows.Forms.ColumnHeader)(new System.Windows.Forms.ColumnHeader()));
             this._AchievementUnlockTimeColumnHeader = ((System.Windows.Forms.ColumnHeader)(new System.Windows.Forms.ColumnHeader()));
@@ -58,8 +57,8 @@
             this._MatchingStringLabel = new System.Windows.Forms.ToolStripLabel();
             this._MatchingStringTextBox = new System.Windows.Forms.ToolStripTextBox();
             this._StatisticsTabPage = new System.Windows.Forms.TabPage();
-            this._EnableStatsEditingCheckBox = new System.Windows.Forms.CheckBox();
-            this._StatisticsDataGridView = new System.Windows.Forms.DataGridView();
+            this._EnableStatsEditingCheckBox = new SAM.UI.ModernCheckBox();
+            this._StatisticsDataGridView = new SAM.UI.ModernGrid();
             _ToolStripSeparator1 = new System.Windows.Forms.ToolStripSeparator();
             _ToolStripSeparator2 = new System.Windows.Forms.ToolStripSeparator();
             this._MainToolStrip.SuspendLayout();
@@ -96,8 +95,6 @@
             // 
             this._StoreButton.Alignment = System.Windows.Forms.ToolStripItemAlignment.Right;
             this._StoreButton.Enabled = false;
-            this._StoreButton.Image = global::SAM.Game.Resources.Save;
-            this._StoreButton.ImageTransparentColor = System.Drawing.Color.Magenta;
             this._StoreButton.Name = "_StoreButton";
             this._StoreButton.Size = new System.Drawing.Size(120, 22);
             this._StoreButton.Text = "Commit Changes";
@@ -107,8 +104,6 @@
             // _ReloadButton
             // 
             this._ReloadButton.Enabled = false;
-            this._ReloadButton.Image = global::SAM.Game.Resources.Refresh;
-            this._ReloadButton.ImageTransparentColor = System.Drawing.Color.Magenta;
             this._ReloadButton.Name = "_ReloadButton";
             this._ReloadButton.Size = new System.Drawing.Size(66, 22);
             this._ReloadButton.Text = "Refresh";
@@ -117,8 +112,6 @@
             // 
             // _ResetButton
             // 
-            this._ResetButton.Image = global::SAM.Game.Resources.Reset;
-            this._ResetButton.ImageTransparentColor = System.Drawing.Color.Magenta;
             this._ResetButton.Name = "_ResetButton";
             this._ResetButton.Size = new System.Drawing.Size(55, 22);
             this._ResetButton.Text = "Reset";
@@ -156,7 +149,6 @@
             // 
             // _DownloadStatusLabel
             // 
-            this._DownloadStatusLabel.Image = global::SAM.Game.Resources.Download;
             this._DownloadStatusLabel.Name = "_DownloadStatusLabel";
             this._DownloadStatusLabel.Size = new System.Drawing.Size(111, 17);
             this._DownloadStatusLabel.Text = "Download status";
@@ -194,28 +186,10 @@
             // 
             // _AchievementListView
             // 
-            this._AchievementListView.Activation = System.Windows.Forms.ItemActivation.OneClick;
-            this._AchievementListView.BackColor = System.Drawing.Color.Black;
-            this._AchievementListView.BackgroundImageTiled = true;
-            this._AchievementListView.CheckBoxes = true;
-            this._AchievementListView.Columns.AddRange(new System.Windows.Forms.ColumnHeader[] {
-            this._AchievementNameColumnHeader,
-            this._AchievementDescriptionColumnHeader,
-            this._AchievementUnlockTimeColumnHeader});
             this._AchievementListView.Dock = System.Windows.Forms.DockStyle.Fill;
-            this._AchievementListView.ForeColor = System.Drawing.Color.White;
-            this._AchievementListView.FullRowSelect = true;
-            this._AchievementListView.GridLines = true;
-            this._AchievementListView.HideSelection = false;
-            this._AchievementListView.LargeImageList = this._AchievementImageList;
-            this._AchievementListView.Location = new System.Drawing.Point(3, 28);
+            this._AchievementListView.Icons = this._AchievementImageList;
             this._AchievementListView.Name = "_AchievementListView";
-            this._AchievementListView.Size = new System.Drawing.Size(682, 277);
-            this._AchievementListView.SmallImageList = this._AchievementImageList;
-            this._AchievementListView.Sorting = System.Windows.Forms.SortOrder.Ascending;
             this._AchievementListView.TabIndex = 4;
-            this._AchievementListView.UseCompatibleStateImageBehavior = false;
-            this._AchievementListView.View = System.Windows.Forms.View.Details;
             this._AchievementListView.ItemCheck += new System.Windows.Forms.ItemCheckEventHandler(this.OnCheckAchievement);
             // 
             // _AchievementNameColumnHeader
@@ -254,8 +228,6 @@
             // _LockAllButton
             // 
             this._LockAllButton.DisplayStyle = System.Windows.Forms.ToolStripItemDisplayStyle.Image;
-            this._LockAllButton.Image = global::SAM.Game.Resources.Lock;
-            this._LockAllButton.ImageTransparentColor = System.Drawing.Color.Magenta;
             this._LockAllButton.Name = "_LockAllButton";
             this._LockAllButton.Size = new System.Drawing.Size(23, 22);
             this._LockAllButton.Text = "Lock All";
@@ -265,8 +237,6 @@
             // _InvertAllButton
             // 
             this._InvertAllButton.DisplayStyle = System.Windows.Forms.ToolStripItemDisplayStyle.Image;
-            this._InvertAllButton.Image = global::SAM.Game.Resources.Invert;
-            this._InvertAllButton.ImageTransparentColor = System.Drawing.Color.Magenta;
             this._InvertAllButton.Name = "_InvertAllButton";
             this._InvertAllButton.Size = new System.Drawing.Size(23, 22);
             this._InvertAllButton.Text = "Invert All";
@@ -276,8 +246,6 @@
             // _UnlockAllButton
             // 
             this._UnlockAllButton.DisplayStyle = System.Windows.Forms.ToolStripItemDisplayStyle.Image;
-            this._UnlockAllButton.Image = global::SAM.Game.Resources.Unlock;
-            this._UnlockAllButton.ImageTransparentColor = System.Drawing.Color.Magenta;
             this._UnlockAllButton.Name = "_UnlockAllButton";
             this._UnlockAllButton.Size = new System.Drawing.Size(23, 22);
             this._UnlockAllButton.Text = "Unlock All";
@@ -295,7 +263,6 @@
             // 
             this._DisplayLockedOnlyButton.CheckOnClick = true;
             this._DisplayLockedOnlyButton.DisplayStyle = System.Windows.Forms.ToolStripItemDisplayStyle.Text;
-            this._DisplayLockedOnlyButton.ImageTransparentColor = System.Drawing.Color.Magenta;
             this._DisplayLockedOnlyButton.Name = "_DisplayLockedOnlyButton";
             this._DisplayLockedOnlyButton.Size = new System.Drawing.Size(46, 22);
             this._DisplayLockedOnlyButton.Text = "locked";
@@ -305,7 +272,6 @@
             // 
             this._DisplayUnlockedOnlyButton.CheckOnClick = true;
             this._DisplayUnlockedOnlyButton.DisplayStyle = System.Windows.Forms.ToolStripItemDisplayStyle.Text;
-            this._DisplayUnlockedOnlyButton.ImageTransparentColor = System.Drawing.Color.Magenta;
             this._DisplayUnlockedOnlyButton.Name = "_DisplayUnlockedOnlyButton";
             this._DisplayUnlockedOnlyButton.Size = new System.Drawing.Size(60, 22);
             this._DisplayUnlockedOnlyButton.Text = "unlocked";
@@ -375,7 +341,7 @@
             this.Controls.Add(this._MainToolStrip);
             this.Controls.Add(this._MainTabControl);
             this.Controls.Add(this._MainStatusStrip);
-            this.Icon = ((System.Drawing.Icon)(resources.GetObject("$this.Icon")));
+            this.Icon = global::SAM.Game.Resources.WindowIcon;
             this.MinimumSize = new System.Drawing.Size(640, 50);
             this.Name = "Manager";
             this.Text = "Steam Achievement Manager 7.0";
@@ -406,17 +372,17 @@
         private System.Windows.Forms.ToolStripStatusLabel _GameStatusLabel;
         private System.Windows.Forms.ImageList _AchievementImageList;
         private System.Windows.Forms.Timer _CallbackTimer;
-        private System.Windows.Forms.TabControl _MainTabControl;
+        private SAM.UI.HeaderlessTabControl _MainTabControl;
         private System.Windows.Forms.TabPage _AchievementsTabPage;
         private System.Windows.Forms.TabPage _StatisticsTabPage;
-        private DoubleBufferedListView _AchievementListView;
+        private AchievementList _AchievementListView;
         private System.Windows.Forms.ColumnHeader _AchievementNameColumnHeader;
         private System.Windows.Forms.ColumnHeader _AchievementDescriptionColumnHeader;
         private System.Windows.Forms.ToolStrip _AchievementsToolStrip;
         private System.Windows.Forms.ToolStripButton _LockAllButton;
         private System.Windows.Forms.ToolStripButton _InvertAllButton;
         private System.Windows.Forms.ToolStripButton _UnlockAllButton;
-        private System.Windows.Forms.DataGridView _StatisticsDataGridView;
+        private SAM.UI.ModernGrid _StatisticsDataGridView;
         private System.Windows.Forms.ToolStripButton _ResetButton;
         private System.Windows.Forms.ToolStripStatusLabel _DownloadStatusLabel;
         private System.Windows.Forms.ToolStripLabel _DisplayLabel;
@@ -425,6 +391,6 @@
         private System.Windows.Forms.ToolStripLabel _MatchingStringLabel;
         private System.Windows.Forms.ToolStripTextBox _MatchingStringTextBox;
         private System.Windows.Forms.ColumnHeader _AchievementUnlockTimeColumnHeader;
-        private System.Windows.Forms.CheckBox _EnableStatsEditingCheckBox;
+        private SAM.UI.ModernCheckBox _EnableStatsEditingCheckBox;
     }
 }

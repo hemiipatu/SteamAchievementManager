@@ -21,7 +21,6 @@
  */
 
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -30,24 +29,56 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net;
+using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
+using System.Xml;
 using System.Xml.XPath;
-using static SAM.Picker.InvariantShorthand;
+using static SAM.UI.InvariantShorthand;
 using APITypes = SAM.API.Types;
+using SAM.UI;
 
 namespace SAM.Picker
 {
     internal partial class GamePicker : Form
     {
+        private const int MaxConcurrentLogoDownloads = 8;
+        private static readonly Uri GameListUri = new("https://gib.me/sam/games.xml");
+
         private readonly API.Client _SteamClient;
 
         private readonly Dictionary<uint, GameInfo> _Games;
         private readonly List<GameInfo> _FilteredGames;
 
-        private readonly object _LogoLock;
+        // Logos by GameInfo.ImageIndex (0 is the grey placeholder). Kept as plain bitmaps rather
+        // than in an ImageList: the grid draws them into its cached cards directly, instead of
+        // going through GDI for every logo on every repaint.
+        private readonly List<Bitmap> _Logos = new();
+
+        // Memory stays bounded however far the library is scrolled: past this many loaded logos,
+        // those far from the view are released (slots reused) and load again from the disk
+        // cache if they come back into view.
+        private const int MaxLoadedLogos = 400;
+        private readonly Stack<int> _FreeLogoSlots = new();
+        private int _LoadedLogos;
+
+        // Logo index by URL.
+        private readonly Dictionary<string, int> _LogoIndexByUrl = new(StringComparer.OrdinalIgnoreCase);
+
+        // All games sorted by name; re-sorted only when the set of games or a name changes,
+        // not on every keystroke in the search box.
+        private List<GameInfo> _SortedGames;
+        private bool _SortedGamesDirty;
+
+        // All logo state is touched only on the UI thread (downloads resume there via async/await).
         private readonly HashSet<string> _LogosAttempting;
         private readonly HashSet<string> _LogosAttempted;
-        private readonly ConcurrentQueue<GameInfo> _LogoQueue;
+        private readonly Queue<GameInfo> _LogoQueue;
+        private int _ActiveLogoDownloads;
+
+        private string _CurrentLanguage;
+        private readonly System.Windows.Forms.Timer _SearchTimer;
 
         private readonly API.Callbacks.AppDataChanged _AppDataChangedCallback;
 
@@ -55,11 +86,13 @@ namespace SAM.Picker
         {
             this._Games = new();
             this._FilteredGames = new();
-            this._LogoLock = new();
+            this._SortedGames = new();
             this._LogosAttempting = new();
             this._LogosAttempted = new();
             this._LogoQueue = new();
 
+            SAM.UI.Theme.Initialize();
+            this.Font = SAM.UI.Theme.MakeFont(9f);
             this.InitializeComponent();
 
             Bitmap blank = new(this._LogoImageList.ImageSize.Width, this._LogoImageList.ImageSize.Height);
@@ -68,14 +101,108 @@ namespace SAM.Picker
                 g.Clear(Color.DimGray);
             }
 
-            this._LogoImageList.Images.Add("Blank", blank);
+            this._Logos.Add(blank);
+            this._GameGrid.SetLogos(this._Logos, this._LogoImageList.ImageSize);
+            this.FormClosed += (sender, e) =>
+            {
+                foreach (var logo in this._Logos)
+                {
+                    logo?.Dispose();
+                }
+                this._Logos.Clear();
+            };
+
+            // Debounce the search box so the list is filtered once typing pauses, not per key.
+            this._SearchTimer = new(this.components) { Interval = 200 };
+            this._SearchTimer.Tick += (sender, e) =>
+            {
+                this._SearchTimer.Stop();
+                this.OnFilterUpdate(sender, e);
+            };
+
+            this._ListWorker.WorkerReportsProgress = true;
+            this._ListWorker.ProgressChanged += this.OnDownloadListProgress;
 
             this._SteamClient = client;
 
             this._AppDataChangedCallback = client.CreateAndRegisterCallback<API.Callbacks.AppDataChanged>();
             this._AppDataChangedCallback.OnRun += this.OnAppDataChanged;
 
+            this.InitializeModernUI();
+
             this.AddGames();
+            this.ResumeSchedules();
+        }
+
+        // Reopens the game window for every achievement schedule that was still running when SAM
+        // was closed; the game window then resumes the schedule by itself. Schedules already
+        // running in an open game window are left alone.
+        private void ResumeSchedules()
+        {
+            try
+            {
+                string directory = SAM.UI.AppPaths.Schedules;
+                if (Directory.Exists(directory) == false)
+                {
+                    return;
+                }
+
+                ulong accountId = this._SteamClient.SteamUser.GetSteamId();
+                string prefix = accountId.ToString(CultureInfo.InvariantCulture) + "_";
+                foreach (var path in Directory.GetFiles(directory, prefix + "*.xml"))
+                {
+                    string suffix = Path.GetFileNameWithoutExtension(path).Substring(prefix.Length);
+                    if (uint.TryParse(suffix, NumberStyles.None, CultureInfo.InvariantCulture, out uint gameId) == false ||
+                        gameId == 0 ||
+                        IsScheduleActive(path) == false)
+                    {
+                        continue;
+                    }
+
+                    // Same name as SAM.Game's ScheduleDialog.GetMutexName: held while a schedule is open.
+                    if (Mutex.TryOpenExisting(_($"Local\\SAM_Schedule_{accountId}_{gameId}"), out var mutex) == true)
+                    {
+                        mutex.Dispose();
+                        continue;
+                    }
+
+                    try
+                    {
+                        Process.Start("SAM.Game.exe", gameId.ToString(CultureInfo.InvariantCulture));
+                    }
+                    catch (Win32Exception)
+                    {
+                        // Leave it; the schedule still resumes when the game is opened manually.
+                    }
+                }
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                // Auto-resume is best effort.
+            }
+        }
+
+        // Reads the schedule file written by SAM.Game: <AchievementSchedule> with <Active>,
+        // <Position> and <Items><ScheduledAchievement/>...</Items>.
+        private static bool IsScheduleActive(string path)
+        {
+            try
+            {
+                using var reader = XmlReader.Create(path, new XmlReaderSettings
+                {
+                    DtdProcessing = DtdProcessing.Prohibit,
+                    XmlResolver = null,
+                });
+                var navigator = new XPathDocument(reader).CreateNavigator();
+                bool active = navigator.SelectSingleNode("/AchievementSchedule/Active")?.ValueAsBoolean == true;
+                int position = navigator.SelectSingleNode("/AchievementSchedule/Position")?.ValueAsInt ?? 0;
+                int count = Convert.ToInt32(navigator.Evaluate("count(/AchievementSchedule/Items/ScheduledAchievement)"), CultureInfo.InvariantCulture);
+                return active == true && position < count;
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is XmlException || e is FormatException || e is InvalidCastException)
+            {
+                return false;
+            }
         }
 
         private void OnAppDataChanged(APITypes.AppDataChanged param)
@@ -91,20 +218,122 @@ namespace SAM.Picker
             }
 
             game.Name = this._SteamClient.SteamApps001.GetAppData(game.Id, "name");
+            game.ImageUrl = null; // app data changed; resolve the logo URL again
+            this._SortedGamesDirty = true;
 
             this.AddGameToLogoQueue(game);
             this.DownloadNextLogo();
         }
 
+        private static string GameListCachePath
+        {
+            get
+            {
+                SAM.UI.AppPaths.MigrateLegacy();
+                return SAM.UI.AppPaths.GameListCache;
+            }
+        }
+
+        // Downloads games.xml with a conditional request against a local cache, so an unchanged
+        // list is not downloaded again, and the cached copy is used when the server is unreachable.
+        // Runs on the list worker thread.
+        private static byte[] DownloadGameList()
+        {
+            string cachePath = GameListCachePath;
+            string metaPath = cachePath + ".meta";
+
+            byte[] cached = null;
+            string etag = null;
+            string lastModified = null;
+            try
+            {
+                if (File.Exists(cachePath) == true)
+                {
+                    cached = File.ReadAllBytes(cachePath);
+                    if (File.Exists(metaPath) == true)
+                    {
+                        var lines = File.ReadAllLines(metaPath);
+                        etag = lines.Length > 0 && lines[0].Length > 0 ? lines[0] : null;
+                        lastModified = lines.Length > 1 && lines[1].Length > 0 ? lines[1] : null;
+                    }
+                }
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                cached = null;
+            }
+
+            using HttpRequestMessage request = new(HttpMethod.Get, GameListUri);
+            if (cached != null)
+            {
+                if (etag != null)
+                {
+                    request.Headers.TryAddWithoutValidation("If-None-Match", etag);
+                }
+                if (lastModified != null)
+                {
+                    request.Headers.TryAddWithoutValidation("If-Modified-Since", lastModified);
+                }
+            }
+
+            HttpResponseMessage response;
+            try
+            {
+                response = Http.Client.SendAsync(request).GetAwaiter().GetResult();
+            }
+            catch (Exception e) when (cached != null && (e is HttpRequestException || e is TaskCanceledException))
+            {
+                return cached; // offline: fall back to the last good list
+            }
+
+            using (response)
+            {
+                if (response.StatusCode == HttpStatusCode.NotModified && cached != null)
+                {
+                    return cached;
+                }
+
+                if (response.IsSuccessStatusCode == false && cached != null)
+                {
+                    return cached;
+                }
+
+                response.EnsureSuccessStatusCode();
+                var bytes = response.Content.ReadAsByteArrayAsync().GetAwaiter().GetResult();
+
+                try
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(cachePath));
+                    string temporary = cachePath + ".tmp";
+                    File.WriteAllBytes(temporary, bytes);
+                    if (File.Exists(cachePath) == true)
+                    {
+                        File.Replace(temporary, cachePath, null);
+                    }
+                    else
+                    {
+                        File.Move(temporary, cachePath);
+                    }
+                    File.WriteAllLines(metaPath, new[]
+                    {
+                        response.Headers.ETag?.ToString() ?? "",
+                        response.Content.Headers.LastModified?.ToString("R", CultureInfo.InvariantCulture) ?? "",
+                    });
+                }
+                catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+                {
+                    // Caching is best effort.
+                }
+
+                return bytes;
+            }
+        }
+
         private void DoDownloadList(object sender, DoWorkEventArgs e)
         {
-            this._PickerStatusLabel.Text = "Downloading game list...";
+            var worker = (BackgroundWorker)sender;
 
-            byte[] bytes;
-            using (WebClient downloader = new())
-            {
-                bytes = downloader.DownloadData(new Uri("https://gib.me/sam/games.xml"));
-            }
+            byte[] bytes = DownloadGameList();
 
             List<KeyValuePair<uint, string>> pairs = new();
             using (MemoryStream stream = new(bytes, false))
@@ -123,10 +352,33 @@ namespace SAM.Picker
                 }
             }
 
-            this._PickerStatusLabel.Text = "Checking game ownership...";
+            // UI controls and _Games must only be touched on the UI thread: report progress and
+            // return the owned games as the result, merged in OnDownloadList.
+            worker.ReportProgress(0, "Checking which games you own...");
+            HashSet<uint> seen = new();
+            List<GameInfo> games = new();
             foreach (var kv in pairs)
             {
-                this.AddGame(kv.Key, kv.Value);
+                if (seen.Add(kv.Key) == false)
+                {
+                    continue;
+                }
+
+                var info = this.TryCreateGame(kv.Key, kv.Value);
+                if (info != null)
+                {
+                    games.Add(info);
+                }
+            }
+
+            e.Result = games;
+        }
+
+        private void OnDownloadListProgress(object sender, ProgressChangedEventArgs e)
+        {
+            if (e.UserState is string status)
+            {
+                this._PickerStatusLabel.Text = status;
             }
         }
 
@@ -135,7 +387,21 @@ namespace SAM.Picker
             if (e.Error != null || e.Cancelled == true)
             {
                 this.AddDefaultGames();
-                MessageBox.Show(e.Error.ToString(), "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                if (e.Error != null)
+                {
+                    SAM.UI.ThemedMessageBox.Show(e.Error.ToString(), "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
+            }
+            else if (e.Result is List<GameInfo> games)
+            {
+                foreach (var info in games)
+                {
+                    if (this._Games.ContainsKey(info.Id) == false)
+                    {
+                        this._Games.Add(info.Id, info);
+                    }
+                }
+                this._SortedGamesDirty = true;
             }
 
             this.RefreshGames();
@@ -145,8 +411,8 @@ namespace SAM.Picker
 
         private void RefreshGames()
         {
-            var nameSearch = this._SearchGameTextBox.Text.Length > 0
-                ? this._SearchGameTextBox.Text
+            var nameSearch = this._SearchBox.Text.Trim().Length > 0
+                ? this._SearchBox.Text.Trim()
                 : null;
 
             var wantNormals = this._FilterGamesMenuItem.Checked == true;
@@ -154,9 +420,16 @@ namespace SAM.Picker
             var wantMods = this._FilterModsMenuItem.Checked == true;
             var wantJunk = this._FilterJunkMenuItem.Checked == true;
 
-            this._FilteredGames.Clear();
-            foreach (var info in this._Games.Values.OrderBy(gi => gi.Name))
+            if (this._SortedGamesDirty == true)
             {
+                this._SortedGames = this._Games.Values.OrderBy(gi => gi.Name).ToList();
+                this._SortedGamesDirty = false;
+            }
+
+            this._FilteredGames.Clear();
+            foreach (var info in this._SortedGames)
+            {
+                info.FilteredIndex = -1;
                 if (nameSearch != null &&
                     info.Name.IndexOf(nameSearch, StringComparison.OrdinalIgnoreCase) < 0)
                 {
@@ -176,162 +449,215 @@ namespace SAM.Picker
                     continue;
                 }
 
+                info.FilteredIndex = this._FilteredGames.Count;
                 this._FilteredGames.Add(info);
             }
 
-            this._GameListView.VirtualListSize = this._FilteredGames.Count;
-            this._PickerStatusLabel.Text =
-                $"Displaying {this._GameListView.Items.Count} games. Total {this._Games.Count} games.";
+            this._GameGrid.SetItems(this._FilteredGames);
+            this._PickerStatusLabel.Text = this._FilteredGames.Count == this._Games.Count
+                ? $"{this._Games.Count:N0} games"
+                : $"{this._FilteredGames.Count:N0} of {this._Games.Count:N0} games";
 
-            if (this._GameListView.Items.Count > 0)
+            if (this._FilteredGames.Count > 0)
             {
-                this._GameListView.Items[0].Selected = true;
-                this._GameListView.Select();
+                this._GameGrid.SelectedIndex = 0;
             }
         }
 
-        private void OnGameListViewRetrieveVirtualItem(object sender, RetrieveVirtualItemEventArgs e)
+        // Queue logos for the cards in (and just around) the view.
+        private void OnGridVisibleRangeChanged(object sender, EventArgs e)
         {
-            var info = this._FilteredGames[e.ItemIndex];
-            e.Item = info.Item = new()
-            {
-                Text = info.Name,
-                ImageIndex = info.ImageIndex,
-            };
-        }
-
-        private void OnGameListViewSearchForVirtualItem(object sender, SearchForVirtualItemEventArgs e)
-        {
-            if (e.Direction != SearchDirectionHint.Down || e.IsTextSearch == false)
+            int first = this._GameGrid.VisibleFirst;
+            int last = this._GameGrid.VisibleLast;
+            if (first < 0)
             {
                 return;
             }
 
-            var count = this._FilteredGames.Count;
-            if (count < 2)
+            for (int i = first; i <= last && i < this._FilteredGames.Count; i++)
             {
-                return;
-            }
-
-            var text = e.Text;
-            int startIndex = e.StartIndex;
-
-            Predicate<GameInfo> predicate;
-            /*if (e.IsPrefixSearch == true)*/
-            {
-                predicate = gi => gi.Name != null && gi.Name.StartsWith(text, StringComparison.CurrentCultureIgnoreCase);
-            }
-            /*else
-            {
-                predicate = gi => gi.Name != null && string.Compare(gi.Name, text, StringComparison.CurrentCultureIgnoreCase) == 0;
-            }*/
-
-            int index;
-            if (e.StartIndex >= count)
-            {
-                // starting from the last item in the list
-                index = this._FilteredGames.FindIndex(0, startIndex - 1, predicate);
-            }
-            else if (startIndex <= 0)
-            {
-                // starting from the first item in the list
-                index = this._FilteredGames.FindIndex(0, count, predicate);
-            }
-            else
-            {
-                index = this._FilteredGames.FindIndex(startIndex, count - startIndex, predicate);
-                if (index < 0)
+                var info = this._FilteredGames[i];
+                if (info.ImageIndex <= 0)
                 {
-                    index = this._FilteredGames.FindIndex(0, startIndex - 1, predicate);
+                    this.AddGameToLogoQueue(info);
                 }
             }
-
-            e.Index = index < 0 ? -1 : index;
+            this.DownloadNextLogo();
         }
 
-        private void DoDownloadLogo(object sender, DoWorkEventArgs e)
+        private async void DownloadLogo(GameInfo info)
         {
-            var info = (GameInfo)e.Argument;
+            var imageUrl = info.ImageUrl;
+            this._LogosAttempted.Add(imageUrl);
 
-            this._LogosAttempted.Add(info.ImageUrl);
-
-            using (WebClient downloader = new())
+            Bitmap bitmap = null;
+            var logoSize = this._LogoImageList.ImageSize;
+            try
             {
-                try
+                // Disk cache first, then the network; decoding and resizing happen on a worker
+                // thread. The await resumes on the UI thread.
+                bitmap = await Task.Run(() => LogoCache.LoadAsync(imageUrl, logoSize));
+            }
+            catch (Exception)
+            {
+                bitmap?.Dispose();
+                bitmap = null;
+            }
+            finally
+            {
+                this._ActiveLogoDownloads--;
+            }
+
+            if (this.IsDisposed == true || this.Disposing == true)
+            {
+                bitmap?.Dispose();
+                return;
+            }
+
+            if (bitmap != null)
+            {
+                if (this._Games.TryGetValue(info.Id, out var gameInfo) == true)
                 {
-                    var data = downloader.DownloadData(new Uri(info.ImageUrl));
-                    using (MemoryStream stream = new(data, false))
+                    int imageIndex;
+                    if (this._FreeLogoSlots.Count > 0)
                     {
-                        Bitmap bitmap = new(stream);
-                        e.Result = new LogoInfo(info.Id, bitmap);
+                        imageIndex = this._FreeLogoSlots.Pop();
+                        this._Logos[imageIndex] = bitmap;
                     }
+                    else
+                    {
+                        imageIndex = this._Logos.Count;
+                        this._Logos.Add(bitmap);
+                    }
+                    this._LoadedLogos++;
+                    this._LogoIndexByUrl[imageUrl] = imageIndex;
+                    gameInfo.ImageIndex = imageIndex;
+                    this._GameGrid.InvalidateItem(gameInfo.FilteredIndex); // just that card
+                    this.TrimLogos();
                 }
-                catch (Exception)
+                else
                 {
-                    e.Result = new LogoInfo(info.Id, null);
+                    bitmap.Dispose();
                 }
-            }
-        }
-
-        private void OnDownloadLogo(object sender, RunWorkerCompletedEventArgs e)
-        {
-            if (e.Error != null || e.Cancelled == true)
-            {
-                return;
-            }
-
-            if (e.Result is LogoInfo logoInfo &&
-                logoInfo.Bitmap != null &&
-                this._Games.TryGetValue(logoInfo.Id, out var gameInfo) == true)
-            {
-                this._GameListView.BeginUpdate();
-                var imageIndex = this._LogoImageList.Images.Count;
-                this._LogoImageList.Images.Add(gameInfo.ImageUrl, logoInfo.Bitmap);
-                gameInfo.ImageIndex = imageIndex;
-                this._GameListView.EndUpdate();
             }
 
             this.DownloadNextLogo();
         }
 
+        // Releases logos for games well away from the view once too many are loaded.
+        private void TrimLogos()
+        {
+            int first = this._GameGrid.VisibleFirst;
+            int last = this._GameGrid.VisibleLast;
+            // A big screen showing many cards gets a proportionally bigger budget.
+            int budget = Math.Max(MaxLoadedLogos, (last - first + 1) * 8);
+            if (this._LoadedLogos <= budget || first < 0)
+            {
+                return;
+            }
+            int margin = Math.Max(50, (last - first + 1) * 3);
+            int keepFirst = first - margin;
+            int keepLast = last + margin;
+
+            // Logos still needed near the view stay, even when another (far) game shares one.
+            var needed = new HashSet<int>();
+            var far = new List<GameInfo>();
+            foreach (var info in this._Games.Values)
+            {
+                if (info.ImageIndex <= 0)
+                {
+                    continue;
+                }
+                if (info.FilteredIndex >= keepFirst && info.FilteredIndex <= keepLast && info.FilteredIndex >= 0)
+                {
+                    needed.Add(info.ImageIndex);
+                }
+                else
+                {
+                    far.Add(info);
+                }
+            }
+
+            foreach (var info in far)
+            {
+                int index = info.ImageIndex;
+                if (needed.Contains(index) == true)
+                {
+                    continue;
+                }
+                info.ImageIndex = 0;
+                var bitmap = this._Logos[index];
+                if (bitmap != null)
+                {
+                    this._Logos[index] = null;
+                    bitmap.Dispose();
+                    this._FreeLogoSlots.Push(index);
+                    this._LoadedLogos--;
+                }
+                if (string.IsNullOrEmpty(info.ImageUrl) == false)
+                {
+                    // Lets it be queued (from the disk cache) again when it comes back into view.
+                    this._LogoIndexByUrl.Remove(info.ImageUrl);
+                    this._LogosAttempted.Remove(info.ImageUrl);
+                    this._LogosAttempting.Remove(info.ImageUrl);
+                }
+            }
+
+            // Logos no game uses any more (the list was refreshed or replaced).
+            if (this._LoadedLogos > budget)
+            {
+                var referenced = new HashSet<int>();
+                foreach (var info in this._Games.Values)
+                {
+                    referenced.Add(info.ImageIndex);
+                }
+                foreach (var pair in new List<KeyValuePair<string, int>>(this._LogoIndexByUrl))
+                {
+                    int index = pair.Value;
+                    if (index <= 0 || referenced.Contains(index) == true || this._Logos[index] == null)
+                    {
+                        continue;
+                    }
+                    this._Logos[index].Dispose();
+                    this._Logos[index] = null;
+                    this._FreeLogoSlots.Push(index);
+                    this._LoadedLogos--;
+                    this._LogoIndexByUrl.Remove(pair.Key);
+                    this._LogosAttempted.Remove(pair.Key);
+                    this._LogosAttempting.Remove(pair.Key);
+                }
+            }
+        }
+
         private void DownloadNextLogo()
         {
-            lock (this._LogoLock)
+            while (this._ActiveLogoDownloads < MaxConcurrentLogoDownloads && this._LogoQueue.Count > 0)
             {
+                var info = this._LogoQueue.Dequeue();
 
-                if (this._LogoWorker.IsBusy == true)
+                if (info.FilteredIndex < 0 || this._GameGrid.IsIndexInView(info.FilteredIndex) == false)
                 {
-                    return;
+                    // Scrolled away or filtered out; it is queued again when it comes back into view.
+                    this._LogosAttempting.Remove(info.ImageUrl);
+                    continue;
                 }
 
-                GameInfo info;
-                while (true)
-                {
-                    if (this._LogoQueue.TryDequeue(out info) == false)
-                    {
-                        this._DownloadStatusLabel.Visible = false;
-                        return;
-                    }
+                this._ActiveLogoDownloads++;
+                this.DownloadLogo(info);
+            }
 
-                    if (info.Item == null)
-                    {
-                        continue;
-                    }
-
-                    if (this._FilteredGames.Contains(info) == false ||
-                        info.Item.Bounds.IntersectsWith(this._GameListView.ClientRectangle) == false)
-                    {
-                        this._LogosAttempting.Remove(info.ImageUrl);
-                        continue;
-                    }
-
-                    break;
-                }
-
-                this._DownloadStatusLabel.Text = $"Downloading {1 + this._LogoQueue.Count} game icons...";
-                this._DownloadStatusLabel.Visible = true;
-
-                this._LogoWorker.RunWorkerAsync(info);
+            // Only touch the status bar when something changed; updating it on every call made it
+            // re-layout constantly while scrolling.
+            int pending = this._ActiveLogoDownloads + this._LogoQueue.Count;
+            string text = $"loading {pending} images";
+            if (this._DownloadStatusLabel.Text != text)
+            {
+                this._DownloadStatusLabel.Text = text;
+            }
+            // Available (not Visible): the status strip itself may be hidden.
+            if (this._DownloadStatusLabel.Available != pending > 0)
+            {
+                this._DownloadStatusLabel.Available = pending > 0;
             }
         }
 
@@ -339,7 +665,8 @@ namespace SAM.Picker
         {
             string candidate;
 
-            var currentLanguage = this._SteamClient.SteamApps008.GetCurrentGameLanguage();
+            // Read once: this used to be a native call for every game drawn.
+            var currentLanguage = this._CurrentLanguage ??= this._SteamClient.SteamApps008.GetCurrentGameLanguage();
 
             candidate = this._SteamClient.SteamApps001.GetAppData(id, _($"small_capsule/{currentLanguage}"));
             if (string.IsNullOrEmpty(candidate) == false)
@@ -372,18 +699,19 @@ namespace SAM.Picker
                 return;
             }
 
-            var imageUrl = GetGameImageUrl(info.Id);
-            if (string.IsNullOrEmpty(imageUrl) == true)
+            // Resolve the URL once per game ("" = no logo available) instead of making up to
+            // three native GetAppData calls every time the item is redrawn.
+            info.ImageUrl ??= this.GetGameImageUrl(info.Id) ?? "";
+            var imageUrl = info.ImageUrl;
+            if (imageUrl.Length == 0)
             {
                 return;
             }
 
-            info.ImageUrl = imageUrl;
-
-            int imageIndex = this._LogoImageList.Images.IndexOfKey(imageUrl);
-            if (imageIndex >= 0)
+            if (this._LogoIndexByUrl.TryGetValue(imageUrl, out int imageIndex) == true)
             {
                 info.ImageIndex = imageIndex;
+                this._GameGrid.InvalidateItem(info.FilteredIndex);
             }
             else if (
                 this._LogosAttempting.Contains(imageUrl) == false &&
@@ -399,6 +727,18 @@ namespace SAM.Picker
             return this._SteamClient.SteamApps008.IsSubscribedApp(id);
         }
 
+        private GameInfo TryCreateGame(uint id, string type)
+        {
+            if (this.OwnsGame(id) == false)
+            {
+                return null;
+            }
+
+            GameInfo info = new(id, type);
+            info.Name = this._SteamClient.SteamApps001.GetAppData(info.Id, "name");
+            return info;
+        }
+
         private void AddGame(uint id, string type)
         {
             if (this._Games.ContainsKey(id) == true)
@@ -406,20 +746,22 @@ namespace SAM.Picker
                 return;
             }
 
-            if (this.OwnsGame(id) == false)
+            var info = this.TryCreateGame(id, type);
+            if (info == null)
             {
                 return;
             }
 
-            GameInfo info = new(id, type);
-            info.Name = this._SteamClient.SteamApps001.GetAppData(info.Id, "name");
             this._Games.Add(id, info);
+            this._SortedGamesDirty = true;
         }
 
         private void AddGames()
         {
             this._Games.Clear();
+            this._SortedGamesDirty = true;
             this._RefreshGamesButton.Enabled = false;
+            this._PickerStatusLabel.Text = "Loading your library...";
             this._ListWorker.RunWorkerAsync();
         }
 
@@ -437,8 +779,7 @@ namespace SAM.Picker
 
         private void OnActivateGame(object sender, EventArgs e)
         {
-            var focusedItem = (sender as MyListView)?.FocusedItem;
-            var index = focusedItem != null ? focusedItem.Index : -1;
+            var index = this._GameGrid.SelectedIndex;
             if (index < 0 || index >= this._FilteredGames.Count)
             {
                 return;
@@ -456,7 +797,7 @@ namespace SAM.Picker
             }
             catch (Win32Exception)
             {
-                MessageBox.Show(
+                SAM.UI.ThemedMessageBox.Show(
                     this,
                     "Failed to start SAM.Game.exe.",
                     "Error",
@@ -477,7 +818,7 @@ namespace SAM.Picker
 
             if (uint.TryParse(this._AddGameTextBox.Text, out id) == false)
             {
-                MessageBox.Show(
+                SAM.UI.ThemedMessageBox.Show(
                     this,
                     "Please enter a valid game ID.",
                     "Error",
@@ -488,47 +829,35 @@ namespace SAM.Picker
 
             if (this.OwnsGame(id) == false)
             {
-                MessageBox.Show(this, "You don't own that game.", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                SAM.UI.ThemedMessageBox.Show(this, "You don't own that game.", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return;
             }
 
-            while (this._LogoQueue.TryDequeue(out var logo) == true)
+            while (this._LogoQueue.Count > 0)
             {
                 // clear the download queue because we will be showing only one app
+                var logo = this._LogoQueue.Dequeue();
                 this._LogosAttempted.Remove(logo.ImageUrl);
             }
 
             this._AddGameTextBox.Text = "";
             this._Games.Clear();
+            this._SortedGamesDirty = true;
             this.AddGame(id, "normal");
             this._FilterGamesMenuItem.Checked = true;
             this.RefreshGames();
             this.DownloadNextLogo();
         }
 
+        private void OnSearchKeyUp(object sender, KeyEventArgs e)
+        {
+            this._SearchTimer.Stop();
+            this._SearchTimer.Start();
+        }
+
         private void OnFilterUpdate(object sender, EventArgs e)
         {
             this.RefreshGames();
-
-            // Compatibility with _GameListView SearchForVirtualItemEventHandler (otherwise _SearchGameTextBox loose focus on KeyUp)
-            this._SearchGameTextBox.Focus();
-        }
-
-        private void OnGameListViewDrawItem(object sender, DrawListViewItemEventArgs e)
-        {
-            e.DrawDefault = true;
-
-            if (e.Item.Bounds.IntersectsWith(this._GameListView.ClientRectangle) == false)
-            {
-                return;
-            }
-
-            var info = this._FilteredGames[e.ItemIndex];
-            if (info.ImageIndex <= 0)
-            {
-                this.AddGameToLogoQueue(info);
-                this.DownloadNextLogo();
-            }
         }
     }
 }

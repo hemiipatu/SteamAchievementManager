@@ -16,7 +16,7 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
   <PropertyGroup>
-    <RepositoryUrl>https://github.com/gibbed/SteamAchievementManager/</RepositoryUrl>
+    <RepositoryUrl>https://github.com/hemiipatu/SteamAchievementManager</RepositoryUrl>
     <RepositoryType>Git</RepositoryType>
   </PropertyGroup>
   <PropertyGroup>
@@ -34,24 +34,21 @@
     <UseVSHostingProcess>false</UseVSHostingProcess>
   </PropertyGroup>
   <ItemGroup>
+    <Reference Include="System.Net.Http" />
     <Reference Include="System.Windows.Forms" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Update="DoubleBufferedListView.cs">
-      <SubType>Component</SubType>
-    </Compile>
     <Compile Update="Manager.cs">
       <SubType>Form</SubType>
     </Compile>
-    <Compile Update="Resources.Designer.cs">
-      <AutoGen>True</AutoGen>
-      <DependentUpon>Resources.resx</DependentUpon>
-      <DesignTime>True</DesignTime>
-    </Compile>
-    <EmbeddedResource Update="Resources.resx">
-      <Generator>ResXFileCodeGenerator</Generator>
-      <LastGenOutput>Resources.Designer.cs</LastGenOutput>
-    </EmbeddedResource>
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Images and the window icon, read with SAM.UI/Embedded.cs (no extra libraries needed). -->
+    <EmbeddedResource Include="Resources\clock--arrow.png" LogicalName="SAM.Game.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\SAM.API\Pink.ico" Link="Resources\Pink.ico" LogicalName="SAM.Game.Pink.ico" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\SAM.UI\*.cs" LinkBase="UI" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\SAM.API\SAM.API.csproj" />

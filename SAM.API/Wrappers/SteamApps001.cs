@@ -43,8 +43,7 @@ namespace SAM.API.Wrappers
             {
                 const int valueLength = 1024;
                 var valuePointer = Marshal.AllocHGlobal(valueLength);
-                int result = this.Call<int, NativeGetAppData>(
-                    this.Functions.GetAppData,
+                int result = this.GetFunction<NativeGetAppData>(this.Functions.GetAppData)(
                     this.ObjectAddress,
                     appId,
                     nativeHandle.Handle,

@@ -34,7 +34,7 @@ namespace SAM.API.Wrappers
 
         public int GetConnectedUniverse()
         {
-            return this.Call<int, NativeGetConnectedUniverse>(this.Functions.GetConnectedUniverse, this.ObjectAddress);
+            return this.GetFunction<NativeGetConnectedUniverse>(this.Functions.GetConnectedUniverse)(this.ObjectAddress);
         }
         #endregion
 
@@ -44,7 +44,7 @@ namespace SAM.API.Wrappers
 
         public string GetIPCountry()
         {
-            var result = this.Call<IntPtr, NativeGetIPCountry>(this.Functions.GetIPCountry, this.ObjectAddress);
+            var result = this.GetFunction<NativeGetIPCountry>(this.Functions.GetIPCountry)(this.ObjectAddress);
             return NativeStrings.PointerToString(result);
         }
         #endregion
@@ -83,7 +83,7 @@ namespace SAM.API.Wrappers
 
         public uint GetAppId()
         {
-            return this.Call<uint, NativeGetAppId>(this.Functions.GetAppID, this.ObjectAddress);
+            return this.GetFunction<NativeGetAppId>(this.Functions.GetAppID)(this.ObjectAddress);
         }
         #endregion
     }

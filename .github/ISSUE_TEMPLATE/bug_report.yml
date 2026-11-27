@@ -1,0 +1,74 @@
+name: "🐛 Report a Bug"
+description: Report something in SAM that crashes, shows an error, or doesn't work as expected.
+title: "[Bug]: "
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting a bug! Please provide the details below so we can reproduce and fix it.
+
+  - type: dropdown
+    id: window
+    attributes:
+      label: Which part of SAM?
+      options:
+        - Game picker (SAM.Picker.exe)
+        - Achievements (SAM.Game.exe)
+        - Statistics (SAM.Game.exe)
+        - Achievement scheduler
+        - Theme / appearance
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: app_id
+    attributes:
+      label: Game App ID (if applicable)
+      description: The Steam app ID of the game you had open (shown in the store URL).
+      placeholder: "e.g., 440"
+    validations:
+      required: false
+
+  - type: input
+    id: versions
+    attributes:
+      label: SAM and Windows Versions
+      description: SAM's version (right-click SAM.Picker.exe → Properties → Details) and your Windows version.
+      placeholder: "e.g., SAM 7.0.12 on Windows 11 24H2"
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      description: What did you do, what did you expect, and what happened instead?
+      placeholder: |
+        1. Open the game picker
+        2. Choose ...
+        3. ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: error
+    attributes:
+      label: Error Message
+      description: Paste the full text of any error message SAM showed.
+      render: text
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: terms
+    attributes:
+      label: Pre-submission Checklist
+      options:
+        - label: Steam was running and logged in.
+          required: true
+        - label: I am using the latest SAM release.
+          required: true
+        - label: SAM is not in the Steam folder and its folder is writable.
+          required: true

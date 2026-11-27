@@ -41,7 +41,8 @@ namespace SAM.Picker
 
         public string ImageUrl;
 
-        public ListViewItem Item;
+        // Position in the currently displayed (filtered) list, or -1 when not shown.
+        public int FilteredIndex = -1;
 
         public GameInfo(uint id, string type)
         {
