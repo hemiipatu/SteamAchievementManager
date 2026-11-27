@@ -1,10 +1,10 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <AssemblyTitle>Steam Achievement Manager Picker</AssemblyTitle>
-    <Company>Gibbed</Company>
-    <Authors>Gibbed</Authors>
-    <Description>A game picker for the Steam Achievement Manager.</Description>
-    <Copyright>Copyright © Gibbed 2019</Copyright>
+    <Company>hemiipatu</Company>
+    <Authors>hemiipatu</Authors>
+    <Description>A modified version of Steam Achievement Manager - originally by Gibbed.</Description>
+    <Copyright>Copyright © hemiipatu 2026</Copyright>
   </PropertyGroup>
   <PropertyGroup>
     <Version>7.1.0</Version>

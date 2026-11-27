@@ -1,9 +1,9 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Company>Gibbed</Company>
-    <Authors>Gibbed</Authors>
-    <Description></Description>
-    <Copyright>Copyright © Gibbed 2019</Copyright>
+    <Company>hemiipatu</Company>
+    <Authors>hemiipatu</Authors>
+    <Description>A modified version of Steam Achievement Manager - originally by Gibbed.</Description>
+    <Copyright>Copyright © hemiipatu 2026</Copyright>
   </PropertyGroup>
   <PropertyGroup>
     <Version>7.1.0</Version>
