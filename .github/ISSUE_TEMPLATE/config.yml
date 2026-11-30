@@ -3,6 +3,9 @@ contact_links:
   - name: 💬 General Questions & Discussions
     url: https://github.com/hemiipatu/SteamAchievementManager/discussions
     about: Ask questions, get help, or discuss features without opening a tracking issue.
+  - name: 📘 Installation Guide
+    url: https://github.com/hemiipatu/SteamAchievementManager/blob/master/docs/INSTALLATION_GUIDE.md
+    about: Find installation, verification, updating and uninstallation instructions.
   - name: 📚 README & Troubleshooting
     url: https://github.com/hemiipatu/SteamAchievementManager#-troubleshooting
     about: Find requirements, usage, scheduling, stored files, and troubleshooting instructions.

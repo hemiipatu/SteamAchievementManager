@@ -36,6 +36,8 @@
 
 ## 🚀 Quick Start
 
+For detailed installation, verification, updating and uninstallation steps, see the [Installation Guide](docs/INSTALLATION_GUIDE.md).
+
 ### Windows Installation
 
 1. **Download or build** SAM (see [Building](#%EF%B8%8F-building)) and put the folder anywhere writable, for example:
@@ -280,6 +282,7 @@ dotnet run --project SAM.Tests/ScheduleTests.csproj
 | `.github/workflows/issue_triage.yml` | Labels and acknowledges new bug reports | All |
 | `.github/workflows/source_health.yml` | Weekly check of the services SAM downloads from | All |
 | `.github/dependabot.yml` | Weekly dependency updates | All |
+| `docs/INSTALLATION_GUIDE.md` | Installation, verification, updating and uninstallation | All |
 | `upload/` | Release build output (the portable SAM folder) | Windows |
 | `LICENSE.txt` | zlib License | All |
 | `README.md` | This file | All |
