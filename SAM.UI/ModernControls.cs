@@ -606,7 +606,7 @@ namespace SAM.UI
                         {
                             format.Alignment = StringAlignment.Center;
                             format.LineAlignment = StringAlignment.Center;
-                            g.DrawString(this._Glyph, font, brush, new RectangleF(-GlyphSize, -GlyphSize, GlyphSize * 2, GlyphSize * 2), format);
+                            g.DrawString(this._Glyph, font, brush, new RectangleF(-GlyphSize, -GlyphSize, GlyphSize * 2f, GlyphSize * 2f), format);
                         }
                         g.Restore(state);
                     }

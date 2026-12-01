@@ -533,7 +533,17 @@ namespace SAM.Game
             {
                 Owner = this,
             };
-            if (dialog.Initialize(interactive) == false)
+            bool initialized;
+            try
+            {
+                initialized = dialog.Initialize(interactive);
+            }
+            catch
+            {
+                dialog.Dispose();
+                throw;
+            }
+            if (initialized == false)
             {
                 dialog.Dispose();
                 return false;
@@ -710,11 +720,7 @@ namespace SAM.Game
                 List<ListViewItem> items = new(this._Achievements.Count);
                 foreach (var info in this._Achievements)
                 {
-                    bool wanted = (wantLocked == false && wantUnlocked == false) || info.IsAchieved switch
-                    {
-                        true => wantUnlocked,
-                        false => wantLocked,
-                    };
+                    bool wanted = (wantLocked == false && wantUnlocked == false) || (info.IsAchieved ? wantUnlocked : wantLocked);
                     if (wanted == false)
                     {
                         continue;
@@ -1100,7 +1106,7 @@ namespace SAM.Game
 
         private void OnCheckAchievement(object sender, ItemCheckEventArgs e)
         {
-            if (sender != this._AchievementListView)
+            if (ReferenceEquals(sender, this._AchievementListView) == false)
             {
                 return;
             }

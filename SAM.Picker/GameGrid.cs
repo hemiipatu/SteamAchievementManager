@@ -192,7 +192,6 @@ namespace SAM.Picker
 
             if (barVisible == true && viewHeight > 0)
             {
-                this._Scroll.Minimum = 0;
                 this._Scroll.LargeChange = Math.Max(1, viewHeight);
                 this._Scroll.SmallChange = Math.Max(1, this.CellHeight / 3);
                 this._Scroll.Maximum = Math.Max(0, contentHeight - 1);
@@ -423,42 +422,44 @@ namespace SAM.Picker
             var size = this.CardSize;
             var logoSize = this.LogoSize;
             // 32-bit RGB without alpha: GDI text drawn into an alpha bitmap comes out see-through.
-            var bitmap = new Bitmap(size.Width, size.Height, PixelFormat.Format32bppRgb);
-            using (var g = Graphics.FromImage(bitmap))
+            Bitmap fast;
+            using (var bitmap = new Bitmap(size.Width, size.Height, PixelFormat.Format32bppRgb))
             {
-                var background = state == 2 ? this._CardSelected : state == 1 ? this._CardHover : this._CardNormal;
-                g.CompositingMode = CompositingMode.SourceCopy;
-                g.DrawImageUnscaled(background, 0, 0);
-                g.CompositingMode = CompositingMode.SourceOver;
-
-                int logoX = (size.Width - logoSize.Width) / 2;
-                int logoY = CardPadding;
-                if (image >= 0)
+                using (var g = Graphics.FromImage(bitmap))
                 {
-                    var logo = this._Logos[image];
-                    if (logo.Size == logoSize)
+                    var background = state == 2 ? this._CardSelected : state == 1 ? this._CardHover : this._CardNormal;
+                    g.CompositingMode = CompositingMode.SourceCopy;
+                    g.DrawImageUnscaled(background, 0, 0);
+                    g.CompositingMode = CompositingMode.SourceOver;
+
+                    int logoX = (size.Width - logoSize.Width) / 2;
+                    int logoY = CardPadding;
+                    var logo = image >= 0 ? this._Logos[image] : null;
+                    if (logo != null)
                     {
-                        g.DrawImageUnscaled(logo, logoX, logoY);
+                        if (logo.Size == logoSize)
+                        {
+                            g.DrawImageUnscaled(logo, logoX, logoY);
+                        }
+                        else
+                        {
+                            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                            g.DrawImage(logo, new Rectangle(logoX, logoY, logoSize.Width, logoSize.Height));
+                        }
                     }
-                    else
-                    {
-                        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                        g.DrawImage(logo, new Rectangle(logoX, logoY, logoSize.Width, logoSize.Height));
-                    }
+
+                    var palette = Theme.Current;
+                    Color fill = state == 2 ? palette.Selected : state == 1 ? palette.SurfaceHover : palette.Surface;
+                    var textRect = new Rectangle(CardPadding, logoY + logoSize.Height + Theme.S(4), size.Width - (CardPadding * 2), TextHeight);
+                    TextRenderer.DrawText(
+                        g, info.Name, this.Font, textRect, palette.Text, fill,
+                        TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter |
+                        TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
                 }
 
-                var palette = Theme.Current;
-                Color fill = state == 2 ? palette.Selected : state == 1 ? palette.SurfaceHover : palette.Surface;
-                var textRect = new Rectangle(CardPadding, logoY + logoSize.Height + Theme.S(4), size.Width - (CardPadding * 2), TextHeight);
-                TextRenderer.DrawText(
-                    g, info.Name, this.Font, textRect, palette.Text, fill,
-                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter |
-                    TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+                // Copied to premultiplied ARGB (fully opaque): the format GDI+ draws fastest.
+                fast = bitmap.Clone(new Rectangle(0, 0, size.Width, size.Height), PixelFormat.Format32bppPArgb);
             }
-
-            // Copied to premultiplied ARGB (fully opaque): the format GDI+ draws fastest.
-            var fast = bitmap.Clone(new Rectangle(0, 0, size.Width, size.Height), PixelFormat.Format32bppPArgb);
-            bitmap.Dispose();
             cached.Bitmap = fast;
             cached.State = state;
             cached.Image = image;

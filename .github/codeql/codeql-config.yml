@@ -1,0 +1,44 @@
+name: SAM CodeQL config
+
+queries:
+  - uses: security-extended
+  - uses: security-and-quality
+
+# Rules from the quality suite that don't suit this codebase. Every security
+# query is still enabled; only style and maintainability checks are excluded.
+query-filters:
+  # `x == false` / `x == true` is the deliberate upstream (gibbed) coding style.
+  - exclude:
+      id: cs/simplifiable-boolean-expression
+  # Its suggested fix is Path.Join, which .NET Framework 4.8 doesn't have.
+  - exclude:
+      id: cs/path-combine
+  # SAM is a P/Invoke wrapper around steamclient.dll and Win32; native calls are its purpose.
+  - exclude:
+      id: cs/unmanaged-code
+  - exclude:
+      id: cs/call-to-unmanaged-code
+  # Catch-alls are deliberate at UI and I/O boundaries (show an error, don't crash).
+  - exclude:
+      id: cs/catch-of-all-exceptions
+  # Exact comparisons against stored animation targets and the 0 "not yet computed" sentinel.
+  - exclude:
+      id: cs/equality-on-floats
+  # WinForms constructors set Font/AutoSize/DoubleBuffered; the finalizer uses the standard Dispose(false) pattern.
+  - exclude:
+      id: cs/virtual-call-in-constructor
+  # WinForms controls are disposed by their parent's Controls collection or the components container.
+  - exclude:
+      id: cs/local-not-disposed
+  # Only shows up in Visual Studio designer-generated code (*.Designer.cs), which the designer rewrites.
+  - exclude:
+      id: cs/useless-cast-to-self
+  # Style preferences. Plain loops are kept on purpose (no LINQ allocations on hot paths).
+  - exclude:
+      id: cs/linq/missed-where
+  - exclude:
+      id: cs/linq/missed-select
+  - exclude:
+      id: cs/complex-condition
+  - exclude:
+      id: cs/nested-if-statements

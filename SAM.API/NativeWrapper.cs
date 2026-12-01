@@ -60,11 +60,11 @@ namespace SAM.API
         }
 
         protected TDelegate GetFunction<TDelegate>(IntPtr pointer)
-            where TDelegate : class
+            where TDelegate : Delegate
         {
             // Always invoke the typed delegate directly; Delegate.DynamicInvoke goes through
             // reflection, allocates an argument array and boxes every value on each call.
-            return (TDelegate)((object)this.GetDelegate<TDelegate>(pointer));
+            return (TDelegate)this.GetDelegate<TDelegate>(pointer);
         }
     }
 }
