@@ -107,8 +107,10 @@ jobs:
           name: "Release ${{ steps.versioning.outputs.TAG_NAME }}"
           bodyFile: "build_summary.md"
           artifacts: "${{ steps.package.outputs.ZIP }},dist/sha256sums.txt"
-          allowUpdates: true
-          replacesArtifacts: true
+          # Immutable releases are on: a published release can't take files, so create it as a
+          # draft, upload the zip and checksums, then publish. (Without this the release is
+          # published empty and the upload only logs a warning.)
+          immutableCreate: true
           # Marked as GitHub's latest release, so /releases/latest always leads here. (There is no
           # separate "latest" tag release: with immutable releases on, its files can't be replaced.)
           makeLatest: true
