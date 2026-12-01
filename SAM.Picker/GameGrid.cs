@@ -29,6 +29,7 @@ namespace SAM.Picker
             public int State;  // 0 normal, 1 hover, 2 selected
             public int Image;  // logo index drawn
             public int Stamp;  // theme/size/font generation drawn with
+            public int Progress; // whole percent drawn, or -1 for none
         }
 
         private readonly Dictionary<GameInfo, CachedCard> _Cache = new();
@@ -396,6 +397,36 @@ namespace SAM.Picker
             this._Cache.Clear();
         }
 
+        // Achievement completion in the logo's top-right corner: accent coloured at 100%,
+        // otherwise a dark pill that reads on any logo.
+        private void DrawProgressBadge(Graphics g, int percent, Rectangle logo)
+        {
+            var palette = Theme.Current;
+            string text = percent.ToString(System.Globalization.CultureInfo.CurrentCulture) + "%";
+            var oldHint = g.TextRenderingHint;
+            var oldSmoothing = g.SmoothingMode;
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            using (var font = new Font(this.Font.FontFamily, this.Font.Size * 0.85f, FontStyle.Bold))
+            using (var format = new StringFormat(StringFormat.GenericTypographic) { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+            {
+                var measured = g.MeasureString(text, font, PointF.Empty, format);
+                int width = (int)Math.Ceiling(measured.Width) + Theme.S(10);
+                int height = (int)Math.Ceiling(measured.Height) + Theme.S(4);
+                var badge = new Rectangle(logo.Right - width - Theme.S(4), logo.Top + Theme.S(4), width, height);
+                bool complete = percent >= 100;
+                using (var path = Draw.RoundRect(badge, height / 2))
+                using (var back = new SolidBrush(complete ? palette.Accent : Color.FromArgb(200, 0, 0, 0)))
+                using (var fore = new SolidBrush(complete ? palette.AccentText : Color.White))
+                {
+                    g.FillPath(back, path);
+                    g.DrawString(text, font, fore, badge, format);
+                }
+            }
+            g.TextRenderingHint = oldHint;
+            g.SmoothingMode = oldSmoothing;
+        }
+
         // The card for an item, rendered if it isn't cached or its look has changed.
         private Bitmap GetCard(int index)
         {
@@ -404,10 +435,11 @@ namespace SAM.Picker
             int image = this._Logos != null && info.ImageIndex >= 0 && info.ImageIndex < this._Logos.Count && this._Logos[info.ImageIndex] != null
                 ? info.ImageIndex
                 : -1;
+            int progress = info.Progress is { Total: > 0 } known ? (int)Math.Floor(known.Percent) : -1;
             if (this._Cache.TryGetValue(info, out var cached) == true)
             {
                 cached.Index = index;
-                if (cached.State == state && cached.Image == image && cached.Stamp == this._Stamp)
+                if (cached.State == state && cached.Image == image && cached.Stamp == this._Stamp && cached.Progress == progress)
                 {
                     return cached.Bitmap;
                 }
@@ -448,6 +480,11 @@ namespace SAM.Picker
                         }
                     }
 
+                    if (progress >= 0)
+                    {
+                        DrawProgressBadge(g, progress, new Rectangle(logoX, logoY, logoSize.Width, logoSize.Height));
+                    }
+
                     var palette = Theme.Current;
                     Color fill = state == 2 ? palette.Selected : state == 1 ? palette.SurfaceHover : palette.Surface;
                     var textRect = new Rectangle(CardPadding, logoY + logoSize.Height + Theme.S(4), size.Width - (CardPadding * 2), TextHeight);
@@ -463,6 +500,7 @@ namespace SAM.Picker
             cached.Bitmap = fast;
             cached.State = state;
             cached.Image = image;
+            cached.Progress = progress;
             cached.Stamp = this._Stamp;
             return fast;
         }

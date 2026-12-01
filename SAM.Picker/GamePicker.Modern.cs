@@ -28,6 +28,87 @@ namespace SAM.Picker
         private System.Windows.Forms.Timer _MessageTimer;
         private string _HeaderMessage;
 
+        // The library order: name A to Z / Z to A, or achievement completion either way, with a
+        // tick on the current one.
+        private sealed class SortFlyout : Flyout
+        {
+            private readonly (LibrarySort Sort, ModernButton Row)[] _Rows;
+            private readonly Func<LibrarySort> _Get;
+
+            public SortFlyout(Func<LibrarySort> get, Action<LibrarySort> set)
+            {
+                this._Get = get;
+                this.Padding = new Padding(Theme.S(4));
+
+                var layout = new FlowLayoutPanel
+                {
+                    FlowDirection = FlowDirection.TopDown,
+                    WrapContents = false,
+                    AutoSize = true,
+                    Margin = Padding.Empty,
+                };
+                layout.Controls.Add(new Label
+                {
+                    Text = "Sort by",
+                    AutoSize = true,
+                    Tag = "muted",
+                    Margin = new Padding(Theme.S(12), Theme.S(4), 0, Theme.S(4)),
+                });
+
+                var sorts = new[]
+                {
+                    LibrarySort.NameAscending,
+                    LibrarySort.NameDescending,
+                    LibrarySort.ProgressDescending,
+                    LibrarySort.ProgressAscending,
+                };
+                this._Rows = new (LibrarySort, ModernButton)[sorts.Length];
+                for (int i = 0; i < sorts.Length; i++)
+                {
+                    var sort = sorts[i];
+                    var row = new ModernButton
+                    {
+                        Kind = ButtonKind.Subtle,
+                        Text = LibrarySorting.Label(sort),
+                        LeftAligned = true,
+                        ShowCheck = true,
+                        AutoSize = false,
+                        Size = new Size(Theme.S(260), Theme.S(36)),
+                        Margin = new Padding(0, 0, 0, Theme.S(2)),
+                    };
+                    row.Click += (sender, e) =>
+                    {
+                        set(sort);
+                        this.UpdateChecks();
+                        this.HideFlyout();
+                    };
+                    this._Rows[i] = (sort, row);
+                    layout.Controls.Add(row);
+                }
+
+                layout.Controls.Add(new Label
+                {
+                    Text = "Completion is known for games opened in SAM\nor viewed in your Steam library.",
+                    AutoSize = true,
+                    Tag = "muted",
+                    Margin = new Padding(Theme.S(12), Theme.S(4), Theme.S(12), Theme.S(6)),
+                });
+
+                this.Controls.Add(layout);
+                this.VisibleChanged += (sender, e) => this.UpdateChecks();
+                Theme.Attach(this);
+            }
+
+            private void UpdateChecks()
+            {
+                var current = this._Get();
+                foreach (var (sort, row) in this._Rows)
+                {
+                    row.Checked = sort == current;
+                }
+            }
+        }
+
         private ModernButton CreateFilterChip(string text, ToolStripMenuItem source)
         {
             var chip = new ModernButton
@@ -241,6 +322,26 @@ namespace SAM.Picker
             LayoutSearch();
             this._AddGameBox.RevealChanged += (sender, e) => LayoutSearch();
 
+            // --- Sort: shows the current order; opens the order menu
+            var sortButton = new ModernButton
+            {
+                Kind = ButtonKind.Subtle,
+                Glyph = Glyph.Sort,
+                Text = LibrarySorting.ShortLabel(this.Sort),
+            };
+            tips.SetToolTip(sortButton, "Sort your library");
+            SortFlyout sortFlyout = null;
+            sortButton.Click += (sender, e) =>
+            {
+                sortFlyout ??= new SortFlyout(() => this.Sort, sort =>
+                {
+                    this.Sort = sort;
+                    sortButton.Text = LibrarySorting.ShortLabel(sort);
+                });
+                sortFlyout.ShowNear(sortButton);
+            };
+            this.FormClosed += (sender, e) => sortFlyout?.Dispose();
+
             // --- Refresh (spins while the library reloads) and Theme
             var refreshButton = CreateIconButton(Glyph.Refresh, "Refresh");
             var themeButton = CreateIconButton(Glyph.Palette, "Theme");
@@ -274,7 +375,7 @@ namespace SAM.Picker
                 Margin = Padding.Empty,
                 Anchor = AnchorStyles.Right,
             };
-            actions.Controls.AddRange(new Control[] { refreshButton, themeButton });
+            actions.Controls.AddRange(new Control[] { sortButton, refreshButton, themeButton });
 
             // --- Header grid: title on its own row; chips | search | actions on the next.
             var header = new TableLayoutPanel

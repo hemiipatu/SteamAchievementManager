@@ -26,6 +26,7 @@ namespace SAM.UI
         public static readonly string Light = ((char)0xE706).ToString();
         public static readonly string Dark = ((char)0xE708).ToString();
         public static readonly string Check = ((char)0xE73E).ToString();
+        public static readonly string Sort = ((char)0xE8CB).ToString();
     }
 
     internal static class Draw

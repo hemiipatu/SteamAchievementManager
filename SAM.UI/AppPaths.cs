@@ -18,6 +18,8 @@ namespace SAM.UI
 
         public static string ThemeSetting => Path.Combine(Data, "theme.txt");
 
+        public static string LibrarySortSetting => Path.Combine(Data, "library-sort.txt");
+
         public static string GameListCache => Path.Combine(Root, "cache", "games.xml");
 
         // Where earlier builds saved data: the per-user AppData folder, and before the data
