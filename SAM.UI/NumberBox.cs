@@ -276,7 +276,7 @@ namespace SAM.UI
                 float cx = spin.X + (spin.Width / 2f);
                 float cy = spin.Y + (spin.Height / 2f);
                 float w = Theme.S(4);
-                float h = Theme.S(2) * direction;
+                float h = (float)Theme.S(2) * direction;
                 using (var pen = new Pen(this.Enabled ? p.TextMuted : p.TextDisabled, Math.Max(1.2f, Theme.S(1) * 1.3f)))
                 {
                     pen.StartCap = LineCap.Round;

@@ -29,8 +29,8 @@ namespace SAM.Picker
     {
         private string _Name;
 
-        public uint Id;
-        public string Type;
+        public readonly uint Id;
+        public readonly string Type;
         public int ImageIndex;
 
         public string Name

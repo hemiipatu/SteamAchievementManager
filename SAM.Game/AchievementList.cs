@@ -307,7 +307,6 @@ namespace SAM.Game
             int view = this.ClientSize.Height;
             if (content > view && view > 0)
             {
-                this._Scroll.Minimum = 0;
                 this._Scroll.LargeChange = Math.Max(1, view);
                 this._Scroll.SmallChange = Math.Max(1, RowHeight / 2);
                 this._Scroll.Maximum = Math.Max(0, content - 1);

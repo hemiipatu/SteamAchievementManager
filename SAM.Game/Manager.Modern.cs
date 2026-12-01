@@ -13,7 +13,7 @@ namespace SAM.Game
     //             Statistics: the stats grid and the editing confirmation
     internal partial class Manager
     {
-        private ToolStripButton _ScheduleButton;
+        private readonly ToolStripButton _ScheduleButton;
         private PivotBar _Pivot;
         private SearchBox _AchievementSearch;
         private Label _SubtitleLabel;

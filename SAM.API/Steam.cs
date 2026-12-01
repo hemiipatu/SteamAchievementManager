@@ -51,9 +51,9 @@ namespace SAM.API
         }
 
         private static TDelegate GetExportFunction<TDelegate>(IntPtr module, string name)
-            where TDelegate : class
+            where TDelegate : Delegate
         {
-            return (TDelegate)((object)GetExportDelegate<TDelegate>(module, name));
+            return (TDelegate)GetExportDelegate<TDelegate>(module, name);
         }
 
         private static IntPtr _Handle = IntPtr.Zero;

@@ -22,7 +22,8 @@ namespace SAM.UI
 
         public event EventHandler ValueChanged;
 
-        public int Minimum { get => 0; set { } }
+        // Always zero; there is no setter because the bar does not support another minimum.
+        public int Minimum => 0;
 
         public int SmallChange { get; set; } = 1;
 
