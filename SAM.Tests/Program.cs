@@ -61,6 +61,8 @@ internal static class Program
 
         KeyValueTests();
         Console.WriteLine("KeyValue tests passed.");
+        LibraryTests();
+        Console.WriteLine("Library sort tests passed.");
     }
 
     private static void PaletteTests()
@@ -262,6 +264,60 @@ internal static class Program
         Check(Sorted(ScheduleColumn.SourceTime, true) == "1,2,0,3,4", "time descending, ties by schedule order");
         Check(Sorted(ScheduleColumn.Wait, false) == "0,2,1,3,4", "wait ascending");
         Check(Sorted(ScheduleColumn.Wait, true) == "1,0,2,3,4", "wait descending");
+    }
+
+    private static void LibraryTests()
+    {
+        // Steam's library cache (shape as written by the Steam client).
+        var steam = SAM.UI.AchievementProgress.ParseSteamCache(
+            "{\"nVersion\":1,\"mapCache\":[[2840770,{\"appid\":2840770,\"unlocked\":32,\"total\":52,\"percentage\":61.53845977783203,\"all_unlocked\":false,\"cache_time\":1795962061}]," +
+            "[1481400,{\"appid\":1481400,\"unlocked\":7,\"total\":7,\"percentage\":100,\"all_unlocked\":true,\"cache_time\":1795554125}]," +
+            "[10,{\"appid\":10,\"unlocked\":0,\"total\":0,\"cache_time\":5}]]}");
+        Check(steam.Count == 3, "steam cache entries");
+        Check(steam[2840770].Unlocked == 32 && steam[2840770].Total == 52 && steam[2840770].Time == 1795962061, "steam cache values");
+        Check(Math.Abs(steam[2840770].Percent - 61.538) < 0.01 && steam[1481400].Percent == 100, "percent");
+        Check(SAM.UI.AchievementProgress.ParseSteamCache("not json").Count == 0, "garbage cache");
+
+        // SAM's cache: replaces the game's line, keeps other accounts and games.
+        string path = Path.Combine(Path.GetTempPath(), "sam-progress-" + Guid.NewGuid().ToString("N") + ".txt");
+        try
+        {
+            SAM.UI.AchievementProgress.Record(path, 1, 480, 1, 10, 100);
+            SAM.UI.AchievementProgress.Record(path, 2, 480, 9, 10, 100);
+            SAM.UI.AchievementProgress.Record(path, 1, 480, 5, 10, 200);
+            SAM.UI.AchievementProgress.Record(path, 1, 220, 2, 4, 200);
+            var mine = SAM.UI.AchievementProgress.ReadSamCache(path, 1);
+            Check(mine.Count == 2 && mine[480].Unlocked == 5 && mine[220].Total == 4, "sam cache per account");
+            Check(SAM.UI.AchievementProgress.ReadSamCache(path, 2)[480].Unlocked == 9, "other account kept");
+            Check(File.ReadAllLines(path).Length == 3, "line replaced, not appended");
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+
+        // Library order.
+        var games = new (string Name, SAM.UI.GameProgress? Progress)[]
+        {
+            ("beta", new SAM.UI.GameProgress(5, 10, 0)),    // 50%
+            ("Alpha", null),                                // unknown
+            ("delta", new SAM.UI.GameProgress(10, 10, 0)),  // 100%
+            ("Charlie", new SAM.UI.GameProgress(0, 0, 0)),  // no achievements
+            ("echo", new SAM.UI.GameProgress(1, 10, 0)),    // 10%
+            ("Foxtrot", new SAM.UI.GameProgress(1, 2, 0)),  // 50%, ties with beta
+        };
+        string Order(SAM.UI.LibrarySort sort)
+        {
+            var copy = (ValueTuple<string, SAM.UI.GameProgress?>[])games.Clone();
+            Array.Sort(copy, (a, b) => SAM.UI.LibrarySorting.Compare(a.Item1, a.Item2, b.Item1, b.Item2, sort));
+            return string.Join(",", Array.ConvertAll(copy, g => g.Item1));
+        }
+        Check(Order(SAM.UI.LibrarySort.NameAscending) == "Alpha,beta,Charlie,delta,echo,Foxtrot", "name A to Z, case-insensitive");
+        Check(Order(SAM.UI.LibrarySort.NameDescending) == "Foxtrot,echo,delta,Charlie,beta,Alpha", "name Z to A");
+        Check(Order(SAM.UI.LibrarySort.ProgressDescending) == "delta,beta,Foxtrot,echo,Alpha,Charlie", "most complete, unknown last by name");
+        Check(Order(SAM.UI.LibrarySort.ProgressAscending) == "echo,beta,Foxtrot,delta,Alpha,Charlie", "least complete, unknown last by name");
+        Check(SAM.UI.LibrarySorting.Parse("ProgressAscending") == SAM.UI.LibrarySort.ProgressAscending, "parse setting");
+        Check(SAM.UI.LibrarySorting.Parse("bogus") == SAM.UI.LibrarySort.NameAscending && SAM.UI.LibrarySorting.Parse(null) == SAM.UI.LibrarySort.NameAscending, "bad setting falls back");
     }
 
     private static void KeyValueTests()

@@ -698,6 +698,16 @@ namespace SAM.Game
                     Description = def.Description,
                 });
             }
+
+            // Remembered for the library's achievement sort and badges (see AchievementProgress).
+            if (this._Achievements.Count > 0)
+            {
+                SAM.UI.AchievementProgress.Record(
+                    this._SteamClient.SteamUser.GetSteamId(),
+                    (uint)this._GameId,
+                    this._Achievements.Count(achievement => achievement.IsAchieved),
+                    this._Achievements.Count);
+            }
         }
 
         // Rebuilds the displayed list from the cached state, applying the current filters.

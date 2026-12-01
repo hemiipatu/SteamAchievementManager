@@ -41,6 +41,9 @@ namespace SAM.Picker
 
         public string ImageUrl;
 
+        // Achievement progress from the local caches, or null when it isn't known.
+        public SAM.UI.GameProgress? Progress;
+
         // Position in the currently displayed (filtered) list, or -1 when not shown.
         public int FilteredIndex = -1;
 

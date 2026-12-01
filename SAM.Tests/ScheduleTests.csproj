@@ -8,5 +8,7 @@
     <Compile Include="..\SAM.Game\KeyValue.cs" Link="KeyValue.cs" />
     <Compile Include="..\SAM.Game\KeyValueType.cs" Link="KeyValueType.cs" />
     <Compile Include="..\SAM.UI\Palette.cs" Link="Palette.cs" />
+    <Compile Include="..\SAM.UI\AppPaths.cs" Link="AppPaths.cs" />
+    <Compile Include="..\SAM.UI\AchievementProgress.cs" Link="AchievementProgress.cs" />
   </ItemGroup>
 </Project>

@@ -17,7 +17,7 @@
 
 ### What It Does
 
-1. **Lists the games you own** from your Steam library, with logos and filters
+1. **Lists the games you own** from your Steam library, with logos, filters, achievement completion badges and sorting (by name or by completion)
 2. **Locks and unlocks achievements** and edits statistics for any of those games
 3. **Schedules unlocks** at the same pace as another player's recorded unlock times
 4. **Follows the Windows theme** (or a light or dark theme you choose) with a Windows 11 style look and Fluent icons
@@ -60,6 +60,7 @@ For detailed installation, verification, updating and uninstallation steps, see 
 |------|-----|
 | Find a game | Type its name in **Search your games**, or use the **Games**, **Demos**, **Mods** and **Other** chips to choose which kinds are shown |
 | Open a game not in the list | Choose **Add game**, enter its app ID and choose **Add** |
+| Sort your library | **Sort** button in the picker: Name (A to Z or Z to A), or Completion (highest or lowest first). Completion is known for games you've opened in SAM or viewed in the Steam library; the rest are listed after them |
 | Reload your library | Refresh button (↻) in the picker |
 | Lock or unlock achievements | Tick them, or use the **Lock all**, **Invert** or **Unlock all** buttons (they apply to the achievements shown), then **Commit changes** |
 | Show only some achievements | The **All**, **Locked** and **Unlocked** chips, or type in **Filter achievements** (matches names and descriptions) |

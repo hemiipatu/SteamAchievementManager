@@ -9,7 +9,16 @@ namespace SAM.UI
     // next to a button and closes when you click elsewhere or press Esc.
     internal class Flyout : Form
     {
+        // Opening slides the flyout a few pixels out from its button while it fades in; closing
+        // fades it out quickly. Eased like the rest of SAM's motion (see Motion).
+        private const double OpenMs = 150;
+        private const double CloseMs = 80;
+
         private DateTime _HiddenAt;
+        private Motion _Reveal;
+        private Point _Target;
+        private int _Slide;
+        private bool _Closing;
 
         public Flyout()
         {
@@ -88,7 +97,7 @@ namespace SAM.UI
                 {
                     if (this.IsDisposed == false && Form.ActiveForm != this)
                     {
-                        this.Hide();
+                        this.FadeOut();
                     }
                 }));
             }
@@ -118,7 +127,52 @@ namespace SAM.UI
             {
                 this.Owner.Activate();
             }
-            this.Hide();
+            this.FadeOut();
+        }
+
+        private Motion Reveal
+        {
+            get
+            {
+                if (this._Reveal == null)
+                {
+                    this._Reveal = new Motion(this);
+                    this._Reveal.Changed += this.OnRevealChanged;
+                    this._Reveal.Finished += this.OnRevealFinished;
+                    this.Disposed += (sender, e) => this._Reveal.Dispose();
+                }
+                return this._Reveal;
+            }
+        }
+
+        private void OnRevealChanged()
+        {
+            double value = this._Reveal.Value;
+            this.Opacity = Math.Max(0.0, Math.Min(1.0, value));
+            if (this._Closing == false)
+            {
+                this.Location = new Point(this._Target.X, this._Target.Y + (int)Math.Round((1 - value) * this._Slide));
+            }
+        }
+
+        private void OnRevealFinished()
+        {
+            if (this._Closing == true && this._Reveal.Value <= 0)
+            {
+                this._Closing = false;
+                this.Hide();
+                this.Opacity = 1.0;
+            }
+        }
+
+        private void FadeOut()
+        {
+            if (this.Visible == false || this._Closing == true)
+            {
+                return;
+            }
+            this._Closing = true;
+            this.Reveal.To(0, CloseMs);
         }
 
         public void ShowNear(Control anchor) =>
@@ -142,18 +196,35 @@ namespace SAM.UI
             var area = Screen.FromRectangle(anchor).WorkingArea;
             int x = Math.Max(area.Left, Math.Min(anchor.Right - size.Width, area.Right - size.Width));
             int y = anchor.Bottom + Theme.S(6);
+            // Slides away from the button: down when below it, up when there's only room above.
+            this._Slide = -Theme.S(8);
             if (y + size.Height > area.Bottom)
             {
                 y = anchor.Top - Theme.S(6) - size.Height;
+                this._Slide = Theme.S(8);
             }
-            this.Location = new Point(x, y);
+            this._Target = new Point(x, y);
 
             if (this.Owner != owner)
             {
                 this.Owner = owner;
             }
+
+            // Reopened while still fading out: carry on from where the fade got to.
+            bool fromHidden = this.Visible == false;
+            this._Closing = false;
+            if (fromHidden == true)
+            {
+                this.Opacity = 0;
+                this.Location = new Point(x, y + this._Slide);
+            }
             this.Show();
             this.Activate();
+            if (fromHidden == true)
+            {
+                this.Reveal.Snap(0);
+            }
+            this.Reveal.To(1, OpenMs);
         }
     }
 

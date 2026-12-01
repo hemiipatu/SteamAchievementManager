@@ -66,10 +66,17 @@ namespace SAM.Picker
         // Logo index by URL.
         private readonly Dictionary<string, int> _LogoIndexByUrl = new(StringComparer.OrdinalIgnoreCase);
 
-        // All games sorted by name; re-sorted only when the set of games or a name changes,
-        // not on every keystroke in the search box.
+        // All games in the chosen order; re-sorted only when the set of games, a name, the order
+        // or the known progress changes, not on every keystroke in the search box.
         private List<GameInfo> _SortedGames;
         private bool _SortedGamesDirty;
+
+        // Library order, and per-game achievement progress from the local caches (see
+        // AchievementProgress). The caches are read again when the window is reactivated, so
+        // progress recorded by a SAM.Game window shows up when you come back.
+        private LibrarySort _Sort;
+        private Dictionary<uint, GameProgress> _Progress = new();
+        private string _ProgressSignature;
 
         // All logo state is touched only on the UI thread (downloads resume there via async/await).
         private readonly HashSet<string> _LogosAttempting;
@@ -128,6 +135,16 @@ namespace SAM.Picker
             this._AppDataChangedCallback = client.CreateAndRegisterCallback<API.Callbacks.AppDataChanged>();
             this._AppDataChangedCallback.OnRun += this.OnAppDataChanged;
 
+            this._Sort = LoadSortSetting();
+            this.LoadProgress();
+            this.Activated += (sender, e) =>
+            {
+                if (this.LoadProgress() == true)
+                {
+                    this.OnProgressChanged();
+                }
+            };
+
             this.InitializeModernUI();
 
             this.AddGames();
@@ -137,6 +154,120 @@ namespace SAM.Picker
         // Reopens the game window for every achievement schedule that was still running when SAM
         // was closed; the game window then resumes the schedule by itself. Schedules already
         // running in an open game window are left alone.
+        public LibrarySort Sort
+        {
+            get => this._Sort;
+            set
+            {
+                if (this._Sort == value)
+                {
+                    return;
+                }
+                this._Sort = value;
+                SaveSortSetting(value);
+                this.ResortKeepingSelection();
+            }
+        }
+
+        // Re-sorts without the view jumping to the top: the selected game stays selected and at
+        // the same height on screen, and the other cards rearrange around it.
+        private void ResortKeepingSelection()
+        {
+            int index = this._GameGrid.SelectedIndex;
+            var selected = index >= 0 && index < this._FilteredGames.Count ? this._FilteredGames[index] : null;
+            int top = selected != null ? this._GameGrid.CardTop(index) : 0;
+
+            this._SortedGamesDirty = true;
+            this.RefreshGames();
+
+            if (selected != null && selected.FilteredIndex >= 0)
+            {
+                this._GameGrid.SelectedIndex = selected.FilteredIndex;
+                this._GameGrid.ScrollCardTo(selected.FilteredIndex, top);
+            }
+        }
+
+        // Re-reads the progress caches if either file changed. Returns true when it did.
+        private bool LoadProgress()
+        {
+            ulong steamId;
+            string installPath;
+            try
+            {
+                steamId = this._SteamClient.SteamUser.GetSteamId();
+                installPath = API.Steam.GetInstallPath();
+            }
+            catch (Exception e) when (e is InvalidOperationException || e is IOException)
+            {
+                return false;
+            }
+
+            string steamCache = AchievementProgress.SteamCachePath(installPath, steamId);
+            string signature = FileSignature(steamCache) + "|" + FileSignature(AchievementProgress.CachePath);
+            if (signature == this._ProgressSignature)
+            {
+                return false;
+            }
+            this._ProgressSignature = signature;
+            this._Progress = AchievementProgress.Load(installPath, steamId);
+            return true;
+        }
+
+        private static string FileSignature(string path)
+        {
+            try
+            {
+                var file = new FileInfo(path ?? "");
+                return file.Exists ? _($"{file.LastWriteTimeUtc.Ticks}:{file.Length}") : "-";
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is ArgumentException)
+            {
+                return "-";
+            }
+        }
+
+        private void OnProgressChanged()
+        {
+            if (this._Sort == LibrarySort.ProgressAscending || this._Sort == LibrarySort.ProgressDescending)
+            {
+                // The order may change: re-sort, keeping the selected game where it is.
+                this.ResortKeepingSelection();
+                return;
+            }
+
+            foreach (var game in this._Games.Values)
+            {
+                game.Progress = this._Progress.TryGetValue(game.Id, out var progress) ? progress : null;
+            }
+            this._GameGrid.Invalidate();
+        }
+
+        private static LibrarySort LoadSortSetting()
+        {
+            try
+            {
+                string path = AppPaths.LibrarySortSetting;
+                return File.Exists(path) ? LibrarySorting.Parse(File.ReadAllText(path)) : LibrarySort.NameAscending;
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                return LibrarySort.NameAscending;
+            }
+        }
+
+        private static void SaveSortSetting(LibrarySort sort)
+        {
+            try
+            {
+                Directory.CreateDirectory(AppPaths.Data);
+                File.WriteAllText(AppPaths.LibrarySortSetting, sort.ToString());
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                // the order just isn't remembered
+            }
+        }
+
         private void ResumeSchedules()
         {
             try
@@ -422,7 +553,17 @@ namespace SAM.Picker
 
             if (this._SortedGamesDirty == true)
             {
-                this._SortedGames = this._Games.Values.OrderBy(gi => gi.Name).ToList();
+                foreach (var game in this._Games.Values)
+                {
+                    game.Progress = this._Progress.TryGetValue(game.Id, out var progress) ? progress : null;
+                }
+                var sort = this._Sort;
+                this._SortedGames = this._Games.Values.ToList();
+                this._SortedGames.Sort((a, b) =>
+                {
+                    int result = LibrarySorting.Compare(a.Name, a.Progress, b.Name, b.Progress, sort);
+                    return result != 0 ? result : a.Id.CompareTo(b.Id);
+                });
                 this._SortedGamesDirty = false;
             }
 
