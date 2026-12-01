@@ -109,19 +109,7 @@ jobs:
           artifacts: "${{ steps.package.outputs.ZIP }},dist/sha256sums.txt"
           allowUpdates: true
           replacesArtifacts: true
+          # Marked as GitHub's latest release, so /releases/latest always leads here. (There is no
+          # separate "latest" tag release: with immutable releases on, its files can't be replaced.)
           makeLatest: true
-          token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Update 'latest' Alias Release
-        uses: ncipollo/release-action@339a81892b84b4eeb0f6e744e4574d79d0d9b8dd # v1.21.0
-        with:
-          tag: "latest"
-          commit: ${{ github.sha }}
-          name: "Latest Release (${{ steps.versioning.outputs.TAG_NAME }})"
-          bodyFile: "build_summary.md"
-          artifacts: "${{ steps.package.outputs.ZIP }},dist/sha256sums.txt"
-          allowUpdates: true
-          removeArtifacts: true
-          replacesArtifacts: true
-          makeLatest: false
           token: ${{ secrets.GITHUB_TOKEN }}
