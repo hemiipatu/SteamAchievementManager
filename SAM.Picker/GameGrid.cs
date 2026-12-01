@@ -290,6 +290,19 @@ namespace SAM.Picker
             this.ScrollTo(value);
         }
 
+        // A card's top edge in the view, so a re-sort can put it back at the same height.
+        public int CardTop(int index) => this.CardBounds(index).Top;
+
+        // Scrolls so the card's top edge sits at top (clamped to the scroll range).
+        public void ScrollCardTo(int index, int top)
+        {
+            if (index < 0 || index >= this._Items.Count)
+            {
+                return;
+            }
+            this.ScrollTo(this._Scroll.Value + this.CardBounds(index).Top - top);
+        }
+
         private void ScrollTo(int value)
         {
             if (this._Scroll.Visible == false)

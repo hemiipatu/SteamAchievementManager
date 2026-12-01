@@ -28,12 +28,27 @@ namespace SAM.Picker
         private System.Windows.Forms.Timer _MessageTimer;
         private string _HeaderMessage;
 
-        // The library order: name A to Z / Z to A, or achievement completion either way, with a
-        // tick on the current one.
+        // The library order: name A to Z / Z to A, or completion either way, with a tick on the
+        // current one. Laid out like the theme menu: every row has an icon, so all rows share one
+        // left edge, one gap and one tick position; the heading and note line up with the icons.
         private sealed class SortFlyout : Flyout
         {
+            private static readonly LibrarySort[] Sorts =
+            {
+                LibrarySort.NameAscending,
+                LibrarySort.NameDescending,
+                LibrarySort.ProgressDescending,
+                LibrarySort.ProgressAscending,
+            };
+
             private readonly (LibrarySort Sort, ModernButton Row)[] _Rows;
             private readonly Func<LibrarySort> _Get;
+
+            // Sort-direction icons, as in Explorer's column headers: up ascending, down descending.
+            private static string GlyphFor(LibrarySort sort) =>
+                sort == LibrarySort.NameAscending || sort == LibrarySort.ProgressAscending
+                    ? Glyph.Ascending
+                    : Glyph.Descending;
 
             public SortFlyout(Func<LibrarySort> get, Action<LibrarySort> set)
             {
@@ -55,25 +70,31 @@ namespace SAM.Picker
                     Margin = new Padding(Theme.S(12), Theme.S(4), 0, Theme.S(4)),
                 });
 
-                var sorts = new[]
+                // Every row the same size: wide enough for the longest label, its icon and the
+                // tick, and never narrower than the theme menu.
+                int rowWidth = Theme.S(216);
+                using (var measure = new ModernButton { Kind = ButtonKind.Subtle, Glyph = Glyph.Sort })
                 {
-                    LibrarySort.NameAscending,
-                    LibrarySort.NameDescending,
-                    LibrarySort.ProgressDescending,
-                    LibrarySort.ProgressAscending,
-                };
-                this._Rows = new (LibrarySort, ModernButton)[sorts.Length];
-                for (int i = 0; i < sorts.Length; i++)
+                    foreach (var sort in Sorts)
+                    {
+                        measure.Text = LibrarySorting.Label(sort);
+                        rowWidth = Math.Max(rowWidth, measure.GetPreferredSize(Size.Empty).Width + Theme.S(28));
+                    }
+                }
+
+                this._Rows = new (LibrarySort, ModernButton)[Sorts.Length];
+                for (int i = 0; i < Sorts.Length; i++)
                 {
-                    var sort = sorts[i];
+                    var sort = Sorts[i];
                     var row = new ModernButton
                     {
                         Kind = ButtonKind.Subtle,
                         Text = LibrarySorting.Label(sort),
+                        Glyph = GlyphFor(sort),
                         LeftAligned = true,
                         ShowCheck = true,
                         AutoSize = false,
-                        Size = new Size(Theme.S(260), Theme.S(36)),
+                        Size = new Size(rowWidth, Theme.S(36)),
                         Margin = new Padding(0, 0, 0, Theme.S(2)),
                     };
                     row.Click += (sender, e) =>
@@ -90,8 +111,9 @@ namespace SAM.Picker
                 {
                     Text = "Completion is known for games opened in SAM\nor viewed in your Steam library.",
                     AutoSize = true,
+                    MaximumSize = new Size(rowWidth - Theme.S(24), 0),
                     Tag = "muted",
-                    Margin = new Padding(Theme.S(12), Theme.S(4), Theme.S(12), Theme.S(6)),
+                    Margin = new Padding(Theme.S(12), Theme.S(4), Theme.S(12), Theme.S(4)),
                 });
 
                 this.Controls.Add(layout);
@@ -316,9 +338,11 @@ namespace SAM.Picker
             // The add box never moves: it sits at its full width against the right of the slot.
             // The search box lies on top of it and only its width changes, uncovering the add box's
             // field as it shrinks and covering it again as it grows (its gap is part of it).
-            this._AddGameBox.SetBounds(searchSlot.Width - this._AddGameBox.ExpandedWidth, 0, this._AddGameBox.ExpandedWidth, rowHeight);
+            void PlaceAddGameBox() =>
+                this._AddGameBox.SetBounds(searchSlot.Width - this._AddGameBox.ExpandedWidth, 0, this._AddGameBox.ExpandedWidth, rowHeight);
             void LayoutSearch() =>
                 this._SearchBox.SetBounds(0, 0, Math.Max(Theme.S(120), searchSlot.Width - this._AddGameBox.RevealWidth), rowHeight);
+            PlaceAddGameBox();
             LayoutSearch();
             this._AddGameBox.RevealChanged += (sender, e) => LayoutSearch();
 
@@ -327,16 +351,38 @@ namespace SAM.Picker
             {
                 Kind = ButtonKind.Subtle,
                 Glyph = Glyph.Sort,
-                Text = LibrarySorting.ShortLabel(this.Sort),
+                LeftAligned = true,
             };
-            tips.SetToolTip(sortButton, "Sort your library");
+            // A fixed width (the longest label's), so changing the order doesn't resize the button
+            // and shift the search box beside it.
+            int sortWidth = 0;
+            foreach (LibrarySort sort in Enum.GetValues(typeof(LibrarySort)))
+            {
+                sortButton.Text = LibrarySorting.ShortLabel(sort);
+                sortWidth = Math.Max(sortWidth, sortButton.GetPreferredSize(Size.Empty).Width);
+            }
+            int sortHeight = sortButton.GetPreferredSize(Size.Empty).Height;
+            sortButton.AutoSize = false;
+
+            // In a narrow window the button drops its label and shows just the icon (see FitHeader).
+            bool sortCompact = false;
+            void ShowSort()
+            {
+                string label = LibrarySorting.ShortLabel(this.Sort);
+                sortButton.Text = sortCompact ? "" : label;
+                sortButton.LeftAligned = sortCompact == false;
+                sortButton.Size = sortCompact ? new Size(sortHeight, sortHeight) : new Size(sortWidth, sortHeight);
+                tips.SetToolTip(sortButton, "Sort your library (" + label + ")");
+            }
+            ShowSort();
+
             SortFlyout sortFlyout = null;
             sortButton.Click += (sender, e) =>
             {
                 sortFlyout ??= new SortFlyout(() => this.Sort, sort =>
                 {
                     this.Sort = sort;
-                    sortButton.Text = LibrarySorting.ShortLabel(sort);
+                    ShowSort();
                 });
                 sortFlyout.ShowNear(sortButton);
             };
@@ -428,6 +474,54 @@ namespace SAM.Picker
             this.ClientSize = new Size(Theme.S(1040), Theme.S(720));
             this.MinimumSize = new Size(Theme.S(860), Theme.S(460));
             this.ResumeLayout(true);
+
+            // --- Narrow windows: the toolbar row gives way in steps, so nothing is pushed off the
+            // edge. First the search slot narrows (never so far that the expanded Add game box is
+            // cut off), then the Sort button drops its label. The window can't be made narrower
+            // than the row at its most compact.
+            int slotMax = searchSlot.Width;
+            int slotMin = Math.Min(slotMax, this._AddGameBox.ExpandedWidth + gap + Theme.S(120));
+            int ActionsWidth(bool compact)
+            {
+                int width = actions.Padding.Horizontal;
+                foreach (Control control in actions.Controls)
+                {
+                    int controlWidth = control == sortButton ? (compact ? sortHeight : sortWidth) : control.Width;
+                    width += controlWidth + control.Margin.Horizontal;
+                }
+                return width;
+            }
+            int FixedWidth() =>
+                header.Padding.Horizontal + chips.PreferredSize.Width + chips.Margin.Horizontal +
+                searchSlot.Margin.Horizontal + actions.Margin.Horizontal;
+
+            void FitHeader()
+            {
+                int room = header.ClientSize.Width - FixedWidth();
+                bool compact = room < slotMin + ActionsWidth(false);
+                int slot = Math.Max(slotMin, Math.Min(slotMax, room - ActionsWidth(compact)));
+
+                header.SuspendLayout();
+                if (compact != sortCompact)
+                {
+                    sortCompact = compact;
+                    ShowSort();
+                }
+                if (slot != searchSlot.Width)
+                {
+                    searchSlot.Width = slot;
+                    PlaceAddGameBox();
+                    LayoutSearch();
+                }
+                header.ResumeLayout(true);
+            }
+
+            int chrome = this.Width - this.ClientSize.Width;
+            this.MinimumSize = new Size(
+                Math.Max(this.MinimumSize.Width, FixedWidth() + slotMin + ActionsWidth(true) + chrome),
+                this.MinimumSize.Height);
+            header.SizeChanged += (sender, e) => FitHeader();
+            FitHeader();
 
             this.Shown += (sender, e) => this._SearchBox.Focus();
             Theme.Attach(this);

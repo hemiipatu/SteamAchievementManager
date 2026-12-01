@@ -242,8 +242,8 @@ namespace SAM.UI
         public static string Label(LibrarySort sort) => sort switch
         {
             LibrarySort.NameDescending => "Name (Z to A)",
-            LibrarySort.ProgressDescending => "Achievements (most complete)",
-            LibrarySort.ProgressAscending => "Achievements (least complete)",
+            LibrarySort.ProgressDescending => "Completion (highest first)",
+            LibrarySort.ProgressAscending => "Completion (lowest first)",
             _ => "Name (A to Z)",
         };
 

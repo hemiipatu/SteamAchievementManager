@@ -165,8 +165,25 @@ namespace SAM.Picker
                 }
                 this._Sort = value;
                 SaveSortSetting(value);
-                this._SortedGamesDirty = true;
-                this.RefreshGames();
+                this.ResortKeepingSelection();
+            }
+        }
+
+        // Re-sorts without the view jumping to the top: the selected game stays selected and at
+        // the same height on screen, and the other cards rearrange around it.
+        private void ResortKeepingSelection()
+        {
+            int index = this._GameGrid.SelectedIndex;
+            var selected = index >= 0 && index < this._FilteredGames.Count ? this._FilteredGames[index] : null;
+            int top = selected != null ? this._GameGrid.CardTop(index) : 0;
+
+            this._SortedGamesDirty = true;
+            this.RefreshGames();
+
+            if (selected != null && selected.FilteredIndex >= 0)
+            {
+                this._GameGrid.SelectedIndex = selected.FilteredIndex;
+                this._GameGrid.ScrollCardTo(selected.FilteredIndex, top);
             }
         }
 
@@ -213,17 +230,8 @@ namespace SAM.Picker
         {
             if (this._Sort == LibrarySort.ProgressAscending || this._Sort == LibrarySort.ProgressDescending)
             {
-                // The order may change: re-sort, keeping the selected game selected.
-                var selected = this._GameGrid.SelectedIndex >= 0 && this._GameGrid.SelectedIndex < this._FilteredGames.Count
-                    ? this._FilteredGames[this._GameGrid.SelectedIndex]
-                    : null;
-                this._SortedGamesDirty = true;
-                this.RefreshGames();
-                if (selected != null && selected.FilteredIndex >= 0)
-                {
-                    this._GameGrid.SelectedIndex = selected.FilteredIndex;
-                    this._GameGrid.EnsureVisible(selected.FilteredIndex);
-                }
+                // The order may change: re-sort, keeping the selected game where it is.
+                this.ResortKeepingSelection();
                 return;
             }
 

@@ -27,6 +27,8 @@ namespace SAM.UI
         public static readonly string Dark = ((char)0xE708).ToString();
         public static readonly string Check = ((char)0xE73E).ToString();
         public static readonly string Sort = ((char)0xE8CB).ToString();
+        public static readonly string Ascending = ((char)0xE74A).ToString();  // up arrow
+        public static readonly string Descending = ((char)0xE74B).ToString(); // down arrow
     }
 
     internal static class Draw
@@ -586,6 +588,11 @@ namespace SAM.UI
             }
 
             var content = this.ClientRectangle;
+            if (this.LeftAligned == true && this.ShowsGlyph == false)
+            {
+                // Rows without an icon (or without the icon font) still line up on one left edge.
+                content = new Rectangle(Theme.S(12), 0, Math.Max(0, this.Width - Theme.S(12) - (this.ShowCheck ? Theme.S(40) : Theme.S(12))), this.Height);
+            }
             if (this.ShowsGlyph == true)
             {
                 bool hasText = string.IsNullOrEmpty(this.Text) == false;
@@ -629,7 +636,7 @@ namespace SAM.UI
             {
                 TextRenderer.DrawText(
                     g, this.Text, this.Font, content, text,
-                    (this.ShowsGlyph ? TextFormatFlags.Left : TextFormatFlags.HorizontalCenter) |
+                    (this.ShowsGlyph || this.LeftAligned ? TextFormatFlags.Left : TextFormatFlags.HorizontalCenter) |
                     TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
             }
 
