@@ -79,25 +79,53 @@ jobs:
           Compress-Archive -Path "$staging/*" -DestinationPath $zip
           $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  $name.zip" | Out-File dist/sha256sums.txt -Encoding ascii
-
-          $summary = @(
-            "## Steam Achievement Manager $env:VERSION",
-            '',
-            "Portable build: unzip anywhere writable and run ``SAM.Picker.exe`` (Steam must be running).",
-            "When updating, replace the program files and keep the ``data`` folder.",
-            '',
-            '### Files',
-            '',
-            '| File | SHA-256 |',
-            '| :--- | :--- |',
-            "| ``$name.zip`` | ``$hash`` |",
-            '',
-            '### Recent changes',
-            '',
-            (git log --format='- %s (%h)' -n 20)
-          ) -join "`n"
-          $summary | Out-File build_summary.md -Encoding utf8
           "ZIP=$zip" | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Write Release Notes
+        shell: bash
+        env:
+          VERSION: ${{ steps.versioning.outputs.VERSION }}
+        run: |
+          # Same layout as ASF-SAM's releases: title, how to install, files with checksums, then the
+          # changes since the previous release grouped by Conventional Commit type.
+          ZIP_NAME="SteamAchievementManager-$VERSION.zip"
+          HASH=$(cut -d' ' -f1 dist/sha256sums.txt)
+
+          PREVIOUS=$(git tag --list 'v*' --sort=-v:refname | head -n 1)
+          RANGE=${PREVIOUS:+$PREVIOUS..}HEAD
+          TYPES="feat|fix|perf|style|docs|build|ci|chore|refactor"
+          section() {
+            local title="$1" pattern="$2" lines
+            lines=$(git log "$RANGE" --format='- %s (%h)' | grep -E "^- ($pattern)(\(|:)" || true)
+            if [ -n "$lines" ]; then printf '### %s\n\n%s\n\n' "$title" "$lines"; fi
+          }
+          # Anything not written as a Conventional Commit (older history used other styles)
+          other() {
+            local lines
+            lines=$(git log "$RANGE" --format='- %s (%h)' | grep -vE "^- ($TYPES)(\(|:)" || true)
+            if [ -n "$lines" ]; then printf '### %s\n\n%s\n\n' "📦 Other changes" "$lines"; fi
+          }
+
+          {
+            echo "## Steam Achievement Manager $VERSION"
+            echo
+            echo "Portable build: unzip anywhere writable and run \`SAM.Picker.exe\` (Steam must be running). When updating, replace the program files and keep the \`data\` folder. See the [installation guide](https://github.com/${{ github.repository }}/blob/master/docs/INSTALLATION_GUIDE.md)."
+            echo
+            echo "### Files"
+            echo
+            echo "| File | SHA-256 |"
+            echo "| :--- | :--- |"
+            echo "| \`$ZIP_NAME\` | \`$HASH\` |"
+            echo
+            section "✨ Features" "feat"
+            section "🐛 Fixes" "fix"
+            section "⚡ Performance" "perf"
+            section "🎨 Style" "style"
+            section "📝 Docs" "docs"
+            section "🛠️ Build & CI" "build|ci|chore|refactor"
+            other
+          } > build_summary.md
+          cat build_summary.md
 
       - name: Create Versioned GitHub Release
         uses: ncipollo/release-action@339a81892b84b4eeb0f6e744e4574d79d0d9b8dd # v1.21.0
