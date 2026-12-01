@@ -28,7 +28,7 @@ namespace SAM.UI
     // Colours modelled on the Windows 11 (Fluent) light and dark themes.
     internal sealed class Palette
     {
-        public bool IsDark;
+        public readonly bool IsDark;
         public Color Background;      // window and toolbar background
         public Color Surface;         // cards, lists, inputs
         public Color SurfaceHover;
@@ -46,11 +46,15 @@ namespace SAM.UI
         public Color ProtectedRow;    // achievements that cannot be changed
         public Color Danger;          // error text
 
+        private Palette(bool isDark)
+        {
+            this.IsDark = isDark;
+        }
+
         private static Color Rgb(int rgb) => Color.FromArgb(255, (rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255);
 
-        public static readonly Palette Light = new Palette
+        public static readonly Palette Light = new Palette(isDark: false)
         {
-            IsDark = false,
             Background = Rgb(0xF3F3F3),
             Surface = Rgb(0xFFFFFF),
             SurfaceHover = Rgb(0xF6F6F6),
@@ -69,9 +73,8 @@ namespace SAM.UI
             Danger = Rgb(0xC42B1C),
         };
 
-        public static readonly Palette Dark = new Palette
+        public static readonly Palette Dark = new Palette(isDark: true)
         {
-            IsDark = true,
             Background = Rgb(0x202020),
             Surface = Rgb(0x2B2B2B),
             SurfaceHover = Rgb(0x323232),

@@ -479,7 +479,8 @@ namespace SAM.Picker
 
                     int logoX = (size.Width - logoSize.Width) / 2;
                     int logoY = CardPadding;
-                    var logo = image >= 0 ? this._Logos[image] : null;
+                    var logos = this._Logos;
+                    var logo = logos != null && image >= 0 ? logos[image] : null;
                     if (logo != null)
                     {
                         if (logo.Size == logoSize)

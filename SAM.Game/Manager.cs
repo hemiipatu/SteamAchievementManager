@@ -529,29 +529,28 @@ namespace SAM.Game
 
         private bool CreateScheduleDialog(bool interactive)
         {
-            var dialog = new ScheduleDialog(this._GameId, this._SteamClient, this._AchievementDefinitions)
-            {
-                Owner = this,
-            };
-            bool initialized;
+            // Disposed in the finally block unless ownership passes to this._ScheduleDialog.
+            ScheduleDialog dialog = null;
             try
             {
-                initialized = dialog.Initialize(interactive);
-            }
-            catch
-            {
-                dialog.Dispose();
-                throw;
-            }
-            if (initialized == false)
-            {
-                dialog.Dispose();
-                return false;
-            }
+                dialog = new ScheduleDialog(this._GameId, this._SteamClient, this._AchievementDefinitions)
+                {
+                    Owner = this,
+                };
+                if (dialog.Initialize(interactive) == false)
+                {
+                    return false;
+                }
 
-            dialog.AchievementUnlocked += this.OnScheduledAchievementUnlocked;
-            this._ScheduleDialog = dialog;
-            return true;
+                dialog.AchievementUnlocked += this.OnScheduledAchievementUnlocked;
+                this._ScheduleDialog = dialog;
+                dialog = null;
+                return true;
+            }
+            finally
+            {
+                dialog?.Dispose();
+            }
         }
 
         private void ShowScheduleDialog()
