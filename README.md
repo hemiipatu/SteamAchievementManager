@@ -242,6 +242,8 @@ Delete `cache\` (or any folder inside it) to free space or force fresh downloads
 - **Network use:** The game list from `gib.me`, logos and icons from Steam's CDNs, and public profile data from Steam Community for schedules.
 - **Leaderboard rules:** Automated or edited unlocks may violate Steam Hunters or other leaderboard rules.
 
+To report a vulnerability privately, see the [Security Policy](SECURITY.md).
+
 ### Automated Checks
 
 - CI builds SAM on Windows with warnings treated as errors, runs the tests, and checks that the portable folder holds only SAM's own files.
@@ -285,6 +287,9 @@ dotnet run --project SAM.Tests/ScheduleTests.csproj
 | `.github/dependabot.yml` | Weekly dependency updates | All |
 | `docs/INSTALLATION_GUIDE.md` | Installation, verification, updating and uninstallation | All |
 | `upload/` | Release build output (the portable SAM folder) | Windows |
+| `CONTRIBUTING.md` | Commit message conventions and checks to run | All |
+| `SECURITY.md` | How to report a vulnerability privately | All |
+| `.editorconfig` | Line endings, indentation and encoding for editors | All |
 | `LICENSE.txt` | zlib License | All |
 | `README.md` | This file | All |
 
@@ -316,4 +321,4 @@ To report issues or suggest improvements:
 
 ---
 
-**Last Updated:** November 2026
+**Last Updated:** December 2026
