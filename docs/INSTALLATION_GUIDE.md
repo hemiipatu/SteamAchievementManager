@@ -4,15 +4,15 @@ A step-by-step guide to install, verify, update and troubleshoot the portable St
 
 ## 📋 Table of Contents
 
-1. [Requirements](#requirements)
-2. [Installation](#installation)
-3. [Building from Source](#building-from-source)
-4. [Verification Steps](#verification-steps)
-5. [Updating](#updating)
-6. [Troubleshooting](#troubleshooting)
-7. [Uninstallation](#uninstallation)
-8. [Security Notes](#security-notes)
-9. [Support and Related Resources](#support-and-related-resources)
+1. [Requirements](#️-requirements)
+2. [Installation](#-installation)
+3. [Building from Source](#️-building-from-source)
+4. [Verification Steps](#-verification-steps)
+5. [Updating](#-updating)
+6. [Troubleshooting](#-troubleshooting)
+7. [Uninstallation](#️-uninstallation)
+8. [Security Notes](#-security-notes)
+9. [Support and Related Resources](#-support-and-related-resources)
 
 ---
 
@@ -41,7 +41,7 @@ This installation will:
 
 Download `SteamAchievementManager-<version>.zip` from the
 [latest release](https://github.com/hemiipatu/SteamAchievementManager/releases/latest), or build it yourself (see
-[Building from Source](#building-from-source)).
+[Building from Source](#️-building-from-source)).
 
 ### Step 2: Extract the Folder
 
@@ -196,4 +196,4 @@ If you encounter issues not covered here:
 
 ---
 
-**Last Updated:** November 2026
+**Last Updated:** December 2026
