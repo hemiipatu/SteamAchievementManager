@@ -1,9 +1,10 @@
 # Steam Achievement Manager
 
-# Build output
-# Release builds go to upload\ (the portable SAM folder), debug builds to bin\.
-# Both also hold the data\ and cache\ folders SAM creates when run from there.
-upload/
+# Build output: everything a build makes goes in dist\ (see also the packaged builds below).
+# Release builds go to dist\SteamAchievementManager\ (the portable SAM folder), debug builds to
+# dist\SteamAchievementManager-Debug\. Both also hold the data\ and cache\ folders SAM creates
+# when run from there.
+dist/
 [Bb]in/
 [Oo]bj/
 [Dd]ebug/
@@ -14,7 +15,6 @@ x64/
 # Packaged builds (see .github/workflows/release.yml)
 SteamAchievementManager-*.zip
 git-log.txt
-dist/
 build_summary.md
 
 # SAM's runtime data, if SAM is ever run from another folder in the repository
