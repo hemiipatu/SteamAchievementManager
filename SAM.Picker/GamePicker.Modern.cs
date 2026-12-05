@@ -274,14 +274,13 @@ namespace SAM.Picker
             chips.Controls.Add(this.CreateFilterChip("Mods", this._FilterModsMenuItem));
             chips.Controls.Add(this.CreateFilterChip("Other", this._FilterJunkMenuItem));
 
-            // Hide completed: set apart from the type chips, since it hides rather than shows.
+            // Hide completed: spaced like the type chips beside it.
             var hideCompletedChip = new ModernButton
             {
                 Text = "Hide completed",
                 Kind = ButtonKind.Chip,
                 Checked = this.HideCompleted,
                 Anchor = AnchorStyles.Left,
-                Margin = new Padding(Theme.S(8), 0, Theme.S(8), 0),
             };
             hideCompletedChip.Click += (sender, e) => this.HideCompleted = hideCompletedChip.Checked;
             tips.SetToolTip(hideCompletedChip, "Hide games with every achievement unlocked");
