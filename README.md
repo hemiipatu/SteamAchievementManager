@@ -15,9 +15,13 @@
 
 **Steam Achievement Manager (SAM)** is a lightweight, portable Windows application for managing achievements and statistics on Steam. Originally created by Rick (gibbed), this version adds a Windows 11 style interface and scheduled achievement unlocks. Nothing is installed: everything SAM saves stays inside its own folder.
 
+![The library: game logos with completion badges, letter tiles for games without art, filter chips, Hide completed, search and sorting](docs/images/games-list.png)
+
+More screenshots, including dark mode, sorting with completed games hidden, the schedule window and a game without achievements, are in the [Gallery](docs/GALLERY.md).
+
 ### What It Does
 
-1. **Lists the games you own** from your Steam library, with logos, filters, achievement completion badges and sorting (by name or by completion)
+1. **Lists the games you own** from your Steam library, with logos (or a letter tile when Steam has none), filters, achievement completion badges, sorting (by name or by completion) and an option to hide completed games
 2. **Locks and unlocks achievements** and edits statistics for any of those games
 3. **Schedules unlocks** at the same pace as another player's recorded unlock times
 4. **Follows the Windows theme** (or a light or dark theme you choose) with a Windows 11 style look and Fluent icons
@@ -56,11 +60,14 @@ For detailed installation, verification, updating and uninstallation steps, see 
 
 ### Usage
 
+![A game's achievements: icons, unlock times, the All, Locked and Unlocked chips, Lock all, Invert and Unlock all, and Commit changes](docs/images/game-achievements.png)
+
 | Task | How |
 |------|-----|
 | Find a game | Type its name in **Search your games**, or use the **Games**, **Demos**, **Mods** and **Other** chips to choose which kinds are shown |
 | Open a game not in the list | Choose **Add game**, enter its app ID and choose **Add** |
 | Sort your library | **Sort** button in the picker: Name (A to Z or Z to A), or Completion (highest or lowest first). Completion is known for games you've opened in SAM or viewed in the Steam library; the rest are listed after them |
+| Hide finished games | The **Hide completed** chip hides games with every achievement unlocked; the count under **Library** says how many are hidden. Games whose completion isn't known stay visible. SAM remembers the choice |
 | Reload your library | Refresh button (↻) in the picker |
 | Lock or unlock achievements | Tick them, or use the **Lock all**, **Invert** or **Unlock all** buttons (they apply to the achievements shown), then **Commit changes** |
 | Show only some achievements | The **All**, **Locked** and **Unlocked** chips, or type in **Filter achievements** (matches names and descriptions) |
@@ -77,6 +84,8 @@ Scheduling unlocks a game's achievements at the same pace as another player.
 1. Open a game and select **Schedule**.
 2. Enter a Steam Community or Steam Hunters profile URL (`/id/...` or `/profiles/...`) and choose **Load player**. Check the displayed Steam ID; Steam Hunters vanity URLs are resolved as Steam Community vanity URLs. No Steam Web API key is needed, but Steam must be able to retrieve the player's achievements.
 3. Review the scheduled and skipped achievements, then choose **Start / resume**. **Pause** stops it and **Delete schedule** removes it.
+
+![The schedule window with a player loaded: five achievements to unlock at that player's pace, long gaps shortened to a 10-minute break, and the already unlocked ones skipped](docs/images/schedule-preview.png)
 
 #### Timing
 
@@ -128,10 +137,12 @@ upload/
 ├── *.exe.config, *.pdb                 (Runtime settings and debug symbols)
 ├── data/                               (Your data - keep when updating)
 │   ├── theme.txt                       (Theme choice)
+│   ├── library-sort.txt                (Library order)
+│   ├── hide-completed.txt              (Hide completed games on or off)
 │   └── schedules/                      (One schedule per Steam account and game)
 └── cache/                              (Downloads - safe to delete)
     ├── games.xml                       (Game list, with games.xml.meta)
-    ├── logos/                          (Game logos)
+    ├── logos/                          (Game logos, and .missing notes for games Steam has none for)
     └── icons/                          (Achievement icons, one folder per game)
 ```
 
@@ -142,8 +153,8 @@ To update SAM, replace the program files and keep `data/`. Files from older vers
 ### 1. **SAM.Picker.exe** - Game Picker
 - **Platform:** Windows (.NET Framework 4.8, x86)
 - **Features:**
-  - Lists owned games as a fast, scrollable wall of logos
-  - Filters by name and type; adds games by app ID
+  - Lists owned games as a fast, scrollable wall of logos, with a letter tile for any game whose art can't be loaded
+  - Filters by name and type, hides completed games, and adds games by app ID
   - Resumes schedules that were running when SAM closed
 - **Best for:** Starting SAM and choosing a game
 
@@ -172,7 +183,7 @@ To update SAM, replace the program files and keep `data/`. Files from older vers
 ### 5. **SAM.Tests** - Tests
 - **Platform:** .NET 10
 - **Features:**
-  - Covers schedule timing, wait adjustment, auto-resume, sorting, palette and KeyValue parsing
+  - Covers schedule timing, wait adjustment, auto-resume, sorting, palette, KeyValue parsing, game art cropping and letter tiles, and the messages for games Steam has no stats for
 - **Best for:** Checking changes before a build
 
 ## ⚙️ Configuration
@@ -221,12 +232,19 @@ Delete `cache\` (or any folder inside it) to free space or force fresh downloads
 
 ### Game list or logos are missing
 
-**Problem:** The picker is empty or shows blank cards.
+**Problem:** The picker is empty, or cards show a letter instead of the game's logo.
 
 **Solutions:**
 1. **Check the internet connection**; the cached list in `cache\games.xml` is used when the download fails.
 2. **Choose the refresh button (↻)** in the picker to reload your library.
-3. **Delete `cache\logos`** to download the logos again.
+3. **A letter tile** means no logo could be loaded. SAM tries the game's small logo, then its store header at two addresses. If the download only failed for a moment, the logo is tried again when the card comes back into view a minute later. If Steam has no art for the game, SAM notes that in `cache\logos` and checks again after a day.
+4. **Delete `cache\logos`** to download every logo again straight away.
+
+### "This game has no achievements or stats"
+
+**Problem:** A game window opens with no achievements, or says Steam returned no stats for the game.
+
+**Solution:** Your library also lists free licences, tools, soundtracks and other apps, and most of them have no achievements or stats, so there is nothing to change. The message says why Steam gave nothing, with Steam's result code: no stats for the game, not owned by this account, or no answer in time (try **Refresh**). Once SAM or the Steam library has seen a game without achievements, its card in the library shows **No achievements**.
 
 ### Schedule confirmation is delayed
 
@@ -266,6 +284,20 @@ Release builds go to `upload\`, debug builds to `bin\`. Run the tests with the .
 dotnet run --project SAM.Tests/ScheduleTests.csproj
 ```
 
+### Screenshots
+
+The screenshots in `docs/images/` come from demo data, not a real account. `tools/Screenshots/` builds SAM's own
+library, game and schedule windows from their source, with a stand-in for Steam and the network that serves made-up
+games, achievements, art and players, so nothing talks to Steam or goes online. It takes the ones in this file and the
+[Gallery](docs/GALLERY.md)'s (in `docs/images/gallery/`). After a change to the windows, retake them from WSL (the
+windows open briefly on the Windows desktop):
+
+```bash
+tools/Screenshots/take.sh
+```
+
+On Windows, build `tools\Screenshots\Screenshots.csproj` and run `tools\Screenshots\bin\SamScreenshots.exe`.
+
 ## 📚 File Reference
 
 | File | Purpose | Platform |
@@ -286,6 +318,9 @@ dotnet run --project SAM.Tests/ScheduleTests.csproj
 | `.github/workflows/source_health.yml` | Weekly check of the services SAM downloads from | All |
 | `.github/dependabot.yml` | Weekly dependency updates | All |
 | `docs/INSTALLATION_GUIDE.md` | Installation, verification, updating and uninstallation | All |
+| `docs/GALLERY.md` | Screenshots of every part of SAM | All |
+| `docs/images/` | Screenshots used in the README, guide and gallery | All |
+| `tools/Screenshots/` | Retakes the screenshots from demo data (see [Screenshots](#screenshots)) | Windows |
 | `upload/` | Release build output (the portable SAM folder) | Windows |
 | `CONTRIBUTING.md` | Commit message conventions and checks to run | All |
 | `SECURITY.md` | How to report a vulnerability privately | All |

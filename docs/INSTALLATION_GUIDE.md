@@ -94,6 +94,8 @@ dotnet run --project SAM.Tests/ScheduleTests.csproj
 
 `SAM.Picker.exe` shows the games your Steam account owns, with logos.
 
+![The library window listing games with their logos and completion badges](images/games-list.png)
+
 ### Check 2: A Game Window Opens
 
 Choosing a game opens `SAM.Game.exe` with its achievements and statistics.
@@ -148,7 +150,8 @@ Unlock one achievement, choose **Commit changes**, and check it on your Steam pr
 **Solutions:**
 1. Check the internet connection; the cached list in `cache\games.xml` is used when the download fails
 2. Choose the refresh button (↻) in the picker
-3. Delete `cache\logos` to download the logos again
+3. A card with a letter instead of a logo means no art could be loaded: SAM tries again a minute later if it failed for a moment, and after a day if Steam has none
+4. Delete `cache\logos` to download the logos again straight away
 
 More problems and answers: [README Troubleshooting](../README.md#-troubleshooting).
 

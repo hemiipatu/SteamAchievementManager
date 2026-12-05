@@ -274,6 +274,19 @@ namespace SAM.Picker
             chips.Controls.Add(this.CreateFilterChip("Mods", this._FilterModsMenuItem));
             chips.Controls.Add(this.CreateFilterChip("Other", this._FilterJunkMenuItem));
 
+            // Hide completed: set apart from the type chips, since it hides rather than shows.
+            var hideCompletedChip = new ModernButton
+            {
+                Text = "Hide completed",
+                Kind = ButtonKind.Chip,
+                Checked = this.HideCompleted,
+                Anchor = AnchorStyles.Left,
+                Margin = new Padding(Theme.S(8), 0, Theme.S(8), 0),
+            };
+            hideCompletedChip.Click += (sender, e) => this.HideCompleted = hideCompletedChip.Checked;
+            tips.SetToolTip(hideCompletedChip, "Hide games with every achievement unlocked");
+            chips.Controls.Add(hideCompletedChip);
+
             // --- Search (right of the chips)
             int searchWidth = Theme.S(340);
             this._SearchBox = new SearchBox
@@ -454,6 +467,9 @@ namespace SAM.Picker
                 RowCount = 3,
                 Margin = Padding.Empty,
             };
+            // One column as wide as the window: without it the column sizes to the header's widest
+            // layout, so the header never narrows (see FitHeader) and its right end is cut off.
+            root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             root.RowStyles.Add(new RowStyle(SizeType.Absolute, 1));
             root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));

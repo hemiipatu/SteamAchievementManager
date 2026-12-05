@@ -233,11 +233,7 @@ namespace SAM.Game
             this.DownloadNextIcons();
         }
 
-        private static string TranslateError(int id) => id switch
-        {
-            2 => "generic error -- this usually means you don't own the game",
-            _ => _($"{id}"),
-        };
+        private const string NoAchievementsOrStats = "This game has no achievements or stats.";
 
         private static string GetLocalizedString(KeyValue kv, string language, string defaultValue)
         {
@@ -265,8 +261,12 @@ namespace SAM.Game
             return defaultValue;
         }
 
-        private bool LoadUserGameStatsSchema()
+        // Reads the game's achievement and stat definitions from Steam's schema file. noStats is
+        // true when it failed because Steam has no schema, or an empty one, for this game: it has
+        // no achievements or stats, rather than something having gone wrong.
+        private bool LoadUserGameStatsSchema(out bool noStats)
         {
+            noStats = false;
             string path;
             try
             {
@@ -275,6 +275,7 @@ namespace SAM.Game
                 path = Path.Combine(path, "appcache", "stats", fileName);
                 if (File.Exists(path) == false)
                 {
+                    noStats = true;
                     return false;
                 }
             }
@@ -297,6 +298,7 @@ namespace SAM.Game
             var stats = kv[this._GameId.ToString(CultureInfo.InvariantCulture)]["stats"];
             if (stats.Valid == false || stats.Children == null)
             {
+                noStats = true;
                 return false;
             }
 
@@ -441,14 +443,24 @@ namespace SAM.Game
 
             if (param.Result != 1)
             {
-                this._GameStatusLabel.Text = $"Error while retrieving stats: {TranslateError(param.Result)}";
+                this._GameStatusLabel.Text = StatsMessages.Refusal(param.Result);
                 this.EnableInput();
                 return;
             }
 
-            if (this.LoadUserGameStatsSchema() == false)
+            if (this.LoadUserGameStatsSchema(out bool noStats) == false)
             {
-                this._GameStatusLabel.Text = "Failed to load schema.";
+                if (noStats == true)
+                {
+                    // Not an error: remembered so the library can show the game has none.
+                    this.RecordNoAchievements();
+                    this._GameStatusLabel.Text = NoAchievementsOrStats;
+                    this._AchievementListView.EmptyText = "This game has no achievements, and Steam has no stats for it.";
+                }
+                else
+                {
+                    this._GameStatusLabel.Text = "Steam's achievement and stats list for this game couldn't be read; try Refresh.";
+                }
                 this.EnableInput();
                 return;
             }
@@ -486,7 +498,26 @@ namespace SAM.Game
                 return;
             }
 
-            this._GameStatusLabel.Text = $"Retrieved {this._AchievementListView.Items.Count} achievements and {this._StatisticsDataGridView.Rows.Count} statistics.";
+            int achievementCount = this._AchievementListView.Items.Count;
+            int statCount = this._StatisticsDataGridView.Rows.Count;
+            if (this._AchievementDefinitions.Count == 0 && this._StatDefinitions.Count == 0)
+            {
+                this.RecordNoAchievements();
+                this._GameStatusLabel.Text = NoAchievementsOrStats;
+                this._AchievementListView.EmptyText = "This game has no achievements, and Steam has no stats for it.";
+            }
+            else if (this._AchievementDefinitions.Count == 0)
+            {
+                this.RecordNoAchievements();
+                this._AchievementListView.EmptyText = "This game has no achievements. Its stats are on the Statistics tab.";
+                this._GameStatusLabel.Text = statCount == 1
+                    ? "This game has no achievements. Retrieved 1 statistic."
+                    : $"This game has no achievements. Retrieved {statCount} statistics.";
+            }
+            else
+            {
+                this._GameStatusLabel.Text = $"Retrieved {achievementCount} achievements and {statCount} statistics.";
+            }
             this.EnableInput();
             this.TryAutoResumeSchedule();
         }
@@ -643,6 +674,7 @@ namespace SAM.Game
         {
             this._FilterTimer.Stop();
             this._AchievementListView.Items.Clear();
+            this._AchievementListView.EmptyText = null;
             this._Achievements.Clear();
             this._IconWaiters.Clear();
             this._StatisticsDataGridView.Rows.Clear();
@@ -707,6 +739,12 @@ namespace SAM.Game
                     this._Achievements.Count(achievement => achievement.IsAchieved),
                     this._Achievements.Count);
             }
+        }
+
+        // Records that the game has no achievements, so the library shows that on its card.
+        private void RecordNoAchievements()
+        {
+            SAM.UI.AchievementProgress.Record(this._SteamClient.SteamUser.GetSteamId(), (uint)this._GameId, 0, 0);
         }
 
         // Rebuilds the displayed list from the cached state, applying the current filters.
