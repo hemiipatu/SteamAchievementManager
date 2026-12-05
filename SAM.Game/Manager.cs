@@ -63,7 +63,7 @@ namespace SAM.Game
 
         private readonly API.Callbacks.UserStatsReceived _UserStatsReceivedCallback;
         private readonly API.Callbacks.UserStatsStored _UserStatsStoredCallback;
-        private ScheduleDialog _ScheduleDialog;
+        private SchedulePanel _SchedulePanel;
         private bool _AutoResumeChecked;
 
         //private API.Callback<APITypes.UserStatsStored> UserStatsStoredCallback;
@@ -127,13 +127,6 @@ namespace SAM.Game
 
             this._UserStatsStoredCallback = client.CreateAndRegisterCallback<API.Callbacks.UserStatsStored>();
             this._UserStatsStoredCallback.OnRun += this.OnUserStatsStored;
-
-            this._ScheduleButton = new ToolStripButton("Schedule")
-            {
-                ToolTipText = "Schedule achievements using another player's unlock times.",
-            };
-            this._ScheduleButton.Click += this.OnSchedule;
-            this._MainToolStrip.Items.Add(this._ScheduleButton);
 
             this.FormClosing += this.OnManagerClosing;
 
@@ -233,11 +226,7 @@ namespace SAM.Game
             this.DownloadNextIcons();
         }
 
-        private static string TranslateError(int id) => id switch
-        {
-            2 => "generic error -- this usually means you don't own the game",
-            _ => _($"{id}"),
-        };
+        private const string NoAchievementsOrStats = "This game has no achievements or stats.";
 
         private static string GetLocalizedString(KeyValue kv, string language, string defaultValue)
         {
@@ -265,8 +254,12 @@ namespace SAM.Game
             return defaultValue;
         }
 
-        private bool LoadUserGameStatsSchema()
+        // Reads the game's achievement and stat definitions from Steam's schema file. noStats is
+        // true when it failed because Steam has no schema, or an empty one, for this game: it has
+        // no achievements or stats, rather than something having gone wrong.
+        private bool LoadUserGameStatsSchema(out bool noStats)
         {
+            noStats = false;
             string path;
             try
             {
@@ -275,6 +268,7 @@ namespace SAM.Game
                 path = Path.Combine(path, "appcache", "stats", fileName);
                 if (File.Exists(path) == false)
                 {
+                    noStats = true;
                     return false;
                 }
             }
@@ -297,6 +291,7 @@ namespace SAM.Game
             var stats = kv[this._GameId.ToString(CultureInfo.InvariantCulture)]["stats"];
             if (stats.Valid == false || stats.Children == null)
             {
+                noStats = true;
                 return false;
             }
 
@@ -435,20 +430,30 @@ namespace SAM.Game
 
             if (param.SteamIdUser != this._SteamClient.SteamUser.GetSteamId())
             {
-                this._ScheduleDialog?.OnUserStatsReceived(param);
+                this._SchedulePanel?.OnUserStatsReceived(param);
                 return;
             }
 
             if (param.Result != 1)
             {
-                this._GameStatusLabel.Text = $"Error while retrieving stats: {TranslateError(param.Result)}";
+                this._GameStatusLabel.Text = StatsMessages.Refusal(param.Result);
                 this.EnableInput();
                 return;
             }
 
-            if (this.LoadUserGameStatsSchema() == false)
+            if (this.LoadUserGameStatsSchema(out bool noStats) == false)
             {
-                this._GameStatusLabel.Text = "Failed to load schema.";
+                if (noStats == true)
+                {
+                    // Not an error: remembered so the library can show the game has none.
+                    this.RecordNoAchievements();
+                    this._GameStatusLabel.Text = NoAchievementsOrStats;
+                    this._AchievementListView.EmptyText = "This game has no achievements, and Steam has no stats for it.";
+                }
+                else
+                {
+                    this._GameStatusLabel.Text = "Steam's achievement and stats list for this game couldn't be read; try Refresh.";
+                }
                 this.EnableInput();
                 return;
             }
@@ -486,29 +491,53 @@ namespace SAM.Game
                 return;
             }
 
-            this._GameStatusLabel.Text = $"Retrieved {this._AchievementListView.Items.Count} achievements and {this._StatisticsDataGridView.Rows.Count} statistics.";
+            int achievementCount = this._AchievementListView.Items.Count;
+            int statCount = this._StatisticsDataGridView.Rows.Count;
+            if (this._AchievementDefinitions.Count == 0 && this._StatDefinitions.Count == 0)
+            {
+                this.RecordNoAchievements();
+                this._GameStatusLabel.Text = NoAchievementsOrStats;
+                this._AchievementListView.EmptyText = "This game has no achievements, and Steam has no stats for it.";
+            }
+            else if (this._AchievementDefinitions.Count == 0)
+            {
+                this.RecordNoAchievements();
+                this._AchievementListView.EmptyText = "This game has no achievements. Its stats are on the Statistics tab.";
+                this._GameStatusLabel.Text = statCount == 1
+                    ? "This game has no achievements. Retrieved 1 statistic."
+                    : $"This game has no achievements. Retrieved {statCount} statistics.";
+            }
+            else
+            {
+                this._GameStatusLabel.Text = $"Retrieved {achievementCount} achievements and {statCount} statistics.";
+            }
             this.EnableInput();
             this.TryAutoResumeSchedule();
+            if (this._MainTabControl.SelectedTab == this._ScheduleTabPage)
+            {
+                this.OpenSchedule(); // the tab was waiting for the achievements
+            }
         }
 
         private void OnUserStatsStored(APITypes.UserStatsStored param)
         {
-            this._ScheduleDialog?.OnUserStatsStored(param);
+            this._SchedulePanel?.OnUserStatsStored(param);
         }
 
-        private void OnSchedule(object sender, EventArgs e)
+        // Opens this game's schedule in the Schedule tab, the first time the tab is shown once the
+        // achievements have loaded. Until then the tab says what it's waiting for.
+        private void OpenSchedule()
         {
-            // The schedule window lives as long as this window; reopen it if it was closed.
-            if (this._ScheduleDialog != null)
+            if (this._SchedulePanel != null)
             {
-                this.ShowScheduleDialog();
                 return;
             }
 
             if (this._AchievementDefinitions.Count == 0 || !this._StoreButton.Enabled)
             {
-                SAM.UI.ThemedMessageBox.Show(this, "Wait until the game's achievements have loaded.", "Schedule",
-                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+                this._ScheduleWaitLabel.Text = this._StoreButton.Enabled == true && this._AchievementDefinitions.Count == 0
+                    ? "This game has no achievements to schedule."
+                    : "The schedule opens once the game's achievements have loaded.";
                 return;
             }
 
@@ -516,76 +545,77 @@ namespace SAM.Game
                 this._AchievementListView.Items.Cast<ListViewItem>().Any(item =>
                     item.Tag is Stats.AchievementInfo info && item.Checked != info.IsAchieved))
             {
-                SAM.UI.ThemedMessageBox.Show(this, "Commit or discard your pending changes first.", "Schedule",
-                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                this._ScheduleWaitLabel.Text = "Commit or discard your pending changes first, then come back to this tab.";
                 return;
             }
 
-            if (this.CreateScheduleDialog(interactive: true))
-            {
-                this.ShowScheduleDialog();
-            }
+            this._ScheduleWaitLabel.Text = this.CreateSchedulePanel() ?? "";
         }
 
-        private bool CreateScheduleDialog(bool interactive)
+        // Returns null once the schedule is open in its tab, or why it couldn't be opened.
+        private string CreateSchedulePanel()
         {
-            // Disposed in the finally block unless ownership passes to this._ScheduleDialog.
-            ScheduleDialog dialog = null;
+            // Disposed in the finally block unless ownership passes to this._SchedulePanel.
+            SchedulePanel panel = null;
             try
             {
-                dialog = new ScheduleDialog(this._GameId, this._SteamClient, this._AchievementDefinitions)
+                panel = new SchedulePanel(this._GameId, this._SteamClient, this._AchievementDefinitions)
                 {
-                    Owner = this,
+                    Dock = DockStyle.Fill,
                 };
-                if (dialog.Initialize(interactive) == false)
+                string problem = panel.Initialize();
+                if (problem != null)
                 {
-                    return false;
+                    return problem;
                 }
 
-                dialog.AchievementUnlocked += this.OnScheduledAchievementUnlocked;
-                this._ScheduleDialog = dialog;
-                dialog = null;
-                return true;
+                panel.AchievementUnlocked += this.OnScheduledAchievementUnlocked;
+                panel.ShowRequested += this.ShowScheduleTab;
+                this._ScheduleWaitLabel.Visible = false;
+                this._ScheduleTabPage.Controls.Add(panel);
+                this._SchedulePanel = panel;
+                panel = null;
+                SAM.UI.Theme.Restyle(this);
+                return null;
             }
             finally
             {
-                dialog?.Dispose();
+                panel?.Dispose();
             }
         }
 
-        private void ShowScheduleDialog()
+        private void ShowScheduleTab()
         {
-            if (this._ScheduleDialog.Visible == false)
+            if (this.IsDisposed == false)
             {
-                this._ScheduleDialog.Show();
+                this._MainTabControl.SelectedTab = this._ScheduleTabPage;
             }
-            this._ScheduleDialog.Activate();
         }
 
         // Runs once, after this game's stats first load: continue a schedule that was running
-        // when its window or SAM was last closed.
+        // when its game window or SAM was last closed.
         private void TryAutoResumeSchedule()
         {
-            if (this._AutoResumeChecked == true || this._ScheduleDialog != null)
+            if (this._AutoResumeChecked == true || this._SchedulePanel != null)
             {
                 return;
             }
             this._AutoResumeChecked = true;
 
-            if (ScheduleDialog.HasAutoResumeSchedule(this._SteamClient.SteamUser.GetSteamId(), this._GameId) == false)
+            if (SchedulePanel.HasAutoResumeSchedule(this._SteamClient.SteamUser.GetSteamId(), this._GameId) == false)
             {
                 return;
             }
 
-            // Not interactive: if the schedule is already running in another SAM window, leave it.
-            if (this.CreateScheduleDialog(interactive: false) == false)
+            // If the schedule is already running in another SAM window, leave it there.
+            if (this.CreateSchedulePanel() != null)
             {
                 return;
             }
 
-            if (this._ScheduleDialog.ResumeAutomatically() == true)
+            if (this._SchedulePanel.ResumeAutomatically() == true)
             {
-                this.ShowScheduleDialog();
+                this.ShowScheduleTab();
             }
         }
 
@@ -627,13 +657,13 @@ namespace SAM.Game
 
         private void OnManagerClosing(object sender, FormClosingEventArgs e)
         {
-            if (e.Cancel == true || this._ScheduleDialog == null)
+            if (e.Cancel == true || this._SchedulePanel == null)
             {
                 return;
             }
 
             // Saves schedule progress; a running schedule resumes next time this game is opened.
-            if (this._ScheduleDialog.Shutdown(interactive: e.CloseReason == CloseReason.UserClosing) == false)
+            if (this._SchedulePanel.Shutdown(interactive: e.CloseReason == CloseReason.UserClosing) == false)
             {
                 e.Cancel = true;
             }
@@ -643,6 +673,7 @@ namespace SAM.Game
         {
             this._FilterTimer.Stop();
             this._AchievementListView.Items.Clear();
+            this._AchievementListView.EmptyText = null;
             this._Achievements.Clear();
             this._IconWaiters.Clear();
             this._StatisticsDataGridView.Rows.Clear();
@@ -707,6 +738,12 @@ namespace SAM.Game
                     this._Achievements.Count(achievement => achievement.IsAchieved),
                     this._Achievements.Count);
             }
+        }
+
+        // Records that the game has no achievements, so the library shows that on its card.
+        private void RecordNoAchievements()
+        {
+            SAM.UI.AchievementProgress.Record(this._SteamClient.SteamUser.GetSteamId(), (uint)this._GameId, 0, 0);
         }
 
         // Rebuilds the displayed list from the cached state, applying the current filters.

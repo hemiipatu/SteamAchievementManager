@@ -2,6 +2,9 @@
 # with the platform's line endings (per core.autocrlf).
 * text=auto
 
+# Shell scripts keep LF, so they run in bash (Linux, WSL) whatever the checkout.
+*.sh        text eol=lf
+
 # Source and project files.
 *.cs        text diff=csharp
 *.csproj    text

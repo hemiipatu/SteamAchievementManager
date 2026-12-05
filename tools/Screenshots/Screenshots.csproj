@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Takes the screenshots in the README and docs/GALLERY.md. It builds SAM's own windows from
+    their source, with a stand-in for Steam (FakeSteam.cs) and the network (DemoHttp.cs) that
+    serve made-up games, so no real library or account is ever shown. See take.sh.
+    Not part of SAM.sln: it is never released.
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <Platforms>x86</Platforms>
+    <PlatformTarget>x86</PlatformTarget>
+    <AssemblyName>SamScreenshots</AssemblyName>
+    <RootNamespace>SAM.Screenshots</RootNamespace>
+    <ApplicationManifest>..\..\SAM.Picker\app.manifest</ApplicationManifest>
+    <OutputPath>bin\</OutputPath>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <EnableDefaultEmbeddedResourceItems>false</EnableDefaultEmbeddedResourceItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="System.Net.Http" />
+    <Reference Include="System.Windows.Forms" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- SAM's windows, exactly as shipped (without their Main). -->
+    <Compile Include="..\..\SAM.UI\*.cs" LinkBase="SAM\UI" />
+    <Compile Include="..\..\SAM.Picker\*.cs" Exclude="..\..\SAM.Picker\Program.cs" LinkBase="SAM\Picker" />
+    <Compile Include="..\..\SAM.Game\*.cs;..\..\SAM.Game\Stats\*.cs" Exclude="..\..\SAM.Game\Program.cs" LinkBase="SAM\Game" />
+    <!-- The parts of SAM.API that don't talk to Steam; FakeSteam.cs stands in for the rest. -->
+    <Compile Include="..\..\SAM.API\Callback.cs;..\..\SAM.API\ICallback.cs;..\..\SAM.API\CallHandle.cs;..\..\SAM.API\ClientInitializeException.cs;..\..\SAM.API\ClientInitializeFailure.cs" LinkBase="SAM\API" />
+    <Compile Include="..\..\SAM.API\Callbacks\*.cs;..\..\SAM.API\Types\*.cs" LinkBase="SAM\API" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\SAM.Picker\SAM.ico" LogicalName="SAM.Picker.SAM.ico" />
+    <EmbeddedResource Include="..\..\SAM.API\Pink.ico" LogicalName="SAM.Game.Pink.ico" />
+  </ItemGroup>
+</Project>

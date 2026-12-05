@@ -29,7 +29,7 @@ namespace SAM.Picker
             public int State;  // 0 normal, 1 hover, 2 selected
             public int Image;  // logo index drawn
             public int Stamp;  // theme/size/font generation drawn with
-            public int Progress; // whole percent drawn, or -1 for none
+            public int Progress; // whole percent drawn, -1 for none, NoAchievements for that badge
         }
 
         private readonly Dictionary<GameInfo, CachedCard> _Cache = new();
@@ -72,7 +72,8 @@ namespace SAM.Picker
             };
         }
 
-        // Logos by GameInfo.ImageIndex (0 is the placeholder), all of the given size.
+        // Logos by GameInfo.ImageIndex, all of the given size. Index 0 (no logo yet, or none)
+        // is drawn as a letter tile instead.
         public void SetLogos(IReadOnlyList<Bitmap> logos, Size size)
         {
             this._Logos = logos;
@@ -410,12 +411,35 @@ namespace SAM.Picker
             this._Cache.Clear();
         }
 
+        // CachedCard.Progress for a game Steam lists with no achievements at all.
+        private const int NoAchievements = -2;
+
+        // A neutral tile with the game's initial, shown in the logo's place.
+        private void DrawLetterTile(Graphics g, string name, Rectangle logo, Color cardFill)
+        {
+            var palette = Theme.Current;
+            var tile = Palette.Mix(cardFill, Color.FromArgb(127, 127, 127), 0.16);
+            using (var back = new SolidBrush(tile))
+            {
+                g.FillRectangle(back, logo);
+            }
+            using (var font = Theme.MakeFont(this.Font.SizeInPoints * 2.5f, FontStyle.Bold))
+            {
+                TextRenderer.DrawText(
+                    g, GameArt.Initial(name), font, logo, palette.TextMuted, tile,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter |
+                    TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
+            }
+        }
+
         // Achievement completion in the logo's top-right corner: accent coloured at 100%,
-        // otherwise a dark pill that reads on any logo.
+        // otherwise a dark pill that reads on any logo. NoAchievements shows that in words.
         private void DrawProgressBadge(Graphics g, int percent, Rectangle logo)
         {
             var palette = Theme.Current;
-            string text = percent.ToString(System.Globalization.CultureInfo.CurrentCulture) + "%";
+            string text = percent == NoAchievements
+                ? "No achievements"
+                : percent.ToString(System.Globalization.CultureInfo.CurrentCulture) + "%";
             var oldHint = g.TextRenderingHint;
             var oldSmoothing = g.SmoothingMode;
             g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
@@ -445,10 +469,12 @@ namespace SAM.Picker
         {
             var info = this._Items[index];
             int state = index == this._Selected ? 2 : index == this._Hover ? 1 : 0;
-            int image = this._Logos != null && info.ImageIndex >= 0 && info.ImageIndex < this._Logos.Count && this._Logos[info.ImageIndex] != null
+            int image = this._Logos != null && info.ImageIndex > 0 && info.ImageIndex < this._Logos.Count && this._Logos[info.ImageIndex] != null
                 ? info.ImageIndex
+                : 0;
+            int progress = info.Progress is { } known
+                ? (known.Total > 0 ? (int)Math.Floor(known.Percent) : NoAchievements)
                 : -1;
-            int progress = info.Progress is { Total: > 0 } known ? (int)Math.Floor(known.Percent) : -1;
             if (this._Cache.TryGetValue(info, out var cached) == true)
             {
                 cached.Index = index;
@@ -477,11 +503,17 @@ namespace SAM.Picker
                     g.DrawImageUnscaled(background, 0, 0);
                     g.CompositingMode = CompositingMode.SourceOver;
 
+                    var palette = Theme.Current;
+                    Color fill = state == 2 ? palette.Selected : state == 1 ? palette.SurfaceHover : palette.Surface;
                     int logoX = (size.Width - logoSize.Width) / 2;
                     int logoY = CardPadding;
                     var logos = this._Logos;
-                    var logo = logos != null && image >= 0 ? logos[image] : null;
-                    if (logo != null)
+                    var logo = logos != null && image > 0 ? logos[image] : null;
+                    if (logo == null)
+                    {
+                        this.DrawLetterTile(g, info.Name, new Rectangle(logoX, logoY, logoSize.Width, logoSize.Height), fill);
+                    }
+                    else
                     {
                         if (logo.Size == logoSize)
                         {
@@ -494,13 +526,11 @@ namespace SAM.Picker
                         }
                     }
 
-                    if (progress >= 0)
+                    if (progress >= 0 || progress == NoAchievements)
                     {
-                        DrawProgressBadge(g, progress, new Rectangle(logoX, logoY, logoSize.Width, logoSize.Height));
+                        this.DrawProgressBadge(g, progress, new Rectangle(logoX, logoY, logoSize.Width, logoSize.Height));
                     }
 
-                    var palette = Theme.Current;
-                    Color fill = state == 2 ? palette.Selected : state == 1 ? palette.SurfaceHover : palette.Surface;
                     var textRect = new Rectangle(CardPadding, logoY + logoSize.Height + Theme.S(4), size.Width - (CardPadding * 2), TextHeight);
                     TextRenderer.DrawText(
                         g, info.Name, this.Font, textRect, palette.Text, fill,

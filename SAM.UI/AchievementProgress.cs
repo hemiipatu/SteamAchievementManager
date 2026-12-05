@@ -23,6 +23,9 @@ namespace SAM.UI
         }
 
         public double Percent => this.Total > 0 ? Math.Min(100.0, this.Unlocked * 100.0 / this.Total) : 0.0;
+
+        // Every achievement unlocked (a game with none is never complete).
+        public bool IsComplete => this.Total > 0 && this.Unlocked >= this.Total;
     }
 
     // Per-game achievement progress, without asking Steam about every game (that would show the

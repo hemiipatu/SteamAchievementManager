@@ -63,6 +63,40 @@ internal static class Program
         Console.WriteLine("KeyValue tests passed.");
         LibraryTests();
         Console.WriteLine("Library sort tests passed.");
+
+        GameArtTests();
+        Console.WriteLine("Game art tests passed.");
+
+        StatsMessageTests();
+        Console.WriteLine("Stats message tests passed.");
+    }
+
+    private static void GameArtTests()
+    {
+        Check(SAM.Picker.GameArt.Initial("portal 2") == "P", "initial is the first letter, upper case");
+        Check(SAM.Picker.GameArt.Initial("  ...7 Days to Die") == "7", "initial skips punctuation and allows digits");
+        Check(SAM.Picker.GameArt.Initial("!!!") == "?" && SAM.Picker.GameArt.Initial("") == "?" && SAM.Picker.GameArt.Initial(null) == "?", "no letter gives ?");
+        Check(SAM.Picker.GameArt.Initial("\U0001F600 Smile") == "S", "initial skips emoji");
+
+        var logo = new System.Drawing.Size(184, 69);
+        Check(SAM.Picker.GameArt.CoverCrop(new System.Drawing.Size(184, 69), logo) == new System.Drawing.Rectangle(0, 0, 184, 69), "same size is used whole");
+        Check(SAM.Picker.GameArt.CoverCrop(new System.Drawing.Size(368, 138), logo) == new System.Drawing.Rectangle(0, 0, 368, 138), "same shape is used whole");
+        // A store header (460x215) is taller than a capsule: its middle band is used.
+        Check(SAM.Picker.GameArt.CoverCrop(new System.Drawing.Size(460, 215), logo) == new System.Drawing.Rectangle(0, 21, 460, 172), "header cropped top and bottom");
+        Check(SAM.Picker.GameArt.CoverCrop(new System.Drawing.Size(1000, 100), logo) == new System.Drawing.Rectangle(366, 0, 267, 100), "wide image cropped at the sides");
+        Check(SAM.Picker.GameArt.CoverCrop(System.Drawing.Size.Empty, logo) == System.Drawing.Rectangle.Empty, "empty image left alone");
+
+        Check(new SAM.UI.GameProgress(5, 5, 0).IsComplete && new SAM.UI.GameProgress(6, 5, 0).IsComplete, "all unlocked is complete");
+        Check(!new SAM.UI.GameProgress(4, 5, 0).IsComplete && !new SAM.UI.GameProgress(0, 0, 0).IsComplete, "partial or no achievements is not complete");
+    }
+
+    private static void StatsMessageTests()
+    {
+        string fail = SAM.Game.StatsMessages.Refusal(2);
+        Check(fail.Contains("no achievements or stats") && fail.EndsWith("(result 2, Fail)."), "fail explains no stats: " + fail);
+        Check(SAM.Game.StatsMessages.Refusal(15).Contains("may not own the game"), "access denied explains ownership");
+        Check(SAM.Game.StatsMessages.Refusal(16).Contains("try again") && SAM.Game.StatsMessages.Refusal(48).Contains("(result 48, TryAnotherCM)"), "timeouts say try again");
+        Check(SAM.Game.StatsMessages.Refusal(999) == "Steam couldn't read this game's stats (result 999).", "unknown result keeps its number");
     }
 
     private static void PaletteTests()

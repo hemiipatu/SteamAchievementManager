@@ -163,6 +163,22 @@ namespace SAM.Game
         // Raised after the user toggled a row.
         public event EventHandler RowToggled;
 
+        // Shown in place of the rows while there are none (null: nothing).
+        private string _EmptyText;
+
+        public string EmptyText
+        {
+            get => this._EmptyText;
+            set
+            {
+                if (this._EmptyText != value)
+                {
+                    this._EmptyText = value;
+                    this.Invalidate();
+                }
+            }
+        }
+
         public AchievementList()
         {
             this.Items = new RowCollection(this);
@@ -415,6 +431,13 @@ namespace SAM.Game
             this.TrackChecks();
             if (this.Items.Count == 0)
             {
+                if (string.IsNullOrEmpty(this._EmptyText) == false)
+                {
+                    var area = new Rectangle(Theme.S(24), TopPadding + Theme.S(24), Math.Max(0, this.ViewWidth - Theme.S(48)), Theme.S(60));
+                    TextRenderer.DrawText(
+                        g, this._EmptyText, this.Font, area, p.TextMuted, this.BackColor,
+                        TextFormatFlags.HorizontalCenter | TextFormatFlags.Top | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
+                }
                 return;
             }
 

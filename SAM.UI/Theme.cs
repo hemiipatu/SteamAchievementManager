@@ -374,6 +374,9 @@ namespace SAM.UI
             ApplyForm(form);
         }
 
+        // Styles a window again, for controls added after it was attached.
+        public static void Restyle(Form form) => ApplyForm(form);
+
         private static void ApplyForm(Form form)
         {
             var p = Current;

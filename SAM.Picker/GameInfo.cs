@@ -39,7 +39,10 @@ namespace SAM.Picker
             set => this._Name = value ?? "App " + this.Id.ToString(CultureInfo.InvariantCulture);
         }
 
+        // The logo's addresses, best first (see LogoCache), resolved once; ImageUrl is the first,
+        // and names the logo in the picker's bookkeeping. Null until resolved.
         public string ImageUrl;
+        public string[] ImageUrls;
 
         // Achievement progress from the local caches, or null when it isn't known.
         public SAM.UI.GameProgress? Progress;
@@ -54,6 +57,7 @@ namespace SAM.Picker
             this.Name = null;
             this.ImageIndex = 0;
             this.ImageUrl = null;
+            this.ImageUrls = null;
         }
     }
 }

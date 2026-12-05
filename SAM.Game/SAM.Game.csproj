@@ -44,7 +44,6 @@
   </ItemGroup>
   <ItemGroup>
     <!-- Images and the window icon, read with SAM.UI/Embedded.cs (no extra libraries needed). -->
-    <EmbeddedResource Include="Resources\clock--arrow.png" LogicalName="SAM.Game.%(Filename)%(Extension)" />
     <EmbeddedResource Include="..\SAM.API\Pink.ico" Link="Resources\Pink.ico" LogicalName="SAM.Game.Pink.ico" />
   </ItemGroup>
   <ItemGroup>

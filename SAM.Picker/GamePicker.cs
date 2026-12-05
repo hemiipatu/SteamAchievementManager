@@ -51,9 +51,10 @@ namespace SAM.Picker
         private readonly Dictionary<uint, GameInfo> _Games;
         private readonly List<GameInfo> _FilteredGames;
 
-        // Logos by GameInfo.ImageIndex (0 is the grey placeholder). Kept as plain bitmaps rather
-        // than in an ImageList: the grid draws them into its cached cards directly, instead of
-        // going through GDI for every logo on every repaint.
+        // Logos by GameInfo.ImageIndex (0 means none: the grid draws a letter tile instead of the
+        // blank bitmap kept in that slot). Kept as plain bitmaps rather than in an ImageList: the
+        // grid draws them into its cached cards directly, instead of going through GDI for every
+        // logo on every repaint.
         private readonly List<Bitmap> _Logos = new();
 
         // Memory stays bounded however far the library is scrolled: past this many loaded logos,
@@ -83,6 +84,14 @@ namespace SAM.Picker
         private readonly HashSet<string> _LogosAttempted;
         private readonly Queue<GameInfo> _LogoQueue;
         private int _ActiveLogoDownloads;
+
+        // Logos that failed for a moment (no answer, a busy CDN): tried again when their card is
+        // next shown after this time. Logos Steam doesn't have stay in _LogosAttempted instead.
+        private static readonly TimeSpan LogoRetryAfter = TimeSpan.FromMinutes(1);
+        private readonly Dictionary<string, DateTime> _LogoRetryAt = new(StringComparer.OrdinalIgnoreCase);
+
+        // Hides games with every achievement unlocked (remembered between runs).
+        private bool _HideCompleted;
 
         private string _CurrentLanguage;
         private readonly System.Windows.Forms.Timer _SearchTimer;
@@ -136,6 +145,7 @@ namespace SAM.Picker
             this._AppDataChangedCallback.OnRun += this.OnAppDataChanged;
 
             this._Sort = LoadSortSetting();
+            this._HideCompleted = LoadHideCompletedSetting();
             this.LoadProgress();
             this.Activated += (sender, e) =>
             {
@@ -165,19 +175,41 @@ namespace SAM.Picker
                 }
                 this._Sort = value;
                 SaveSortSetting(value);
-                this.ResortKeepingSelection();
+                this.RefreshKeepingSelection(resort: true);
             }
         }
 
-        // Re-sorts without the view jumping to the top: the selected game stays selected and at
-        // the same height on screen, and the other cards rearrange around it.
-        private void ResortKeepingSelection()
+        public bool HideCompleted
+        {
+            get => this._HideCompleted;
+            set
+            {
+                if (this._HideCompleted == value)
+                {
+                    return;
+                }
+                this._HideCompleted = value;
+                SaveHideCompletedSetting(value);
+                this.RefreshKeepingSelection(resort: false);
+            }
+        }
+
+        // A game counts as completed when its known progress has every achievement unlocked.
+        private static bool IsCompleted(GameInfo game) => game.Progress?.IsComplete == true;
+
+        // Re-sorts or re-filters without the view jumping to the top: the selected game stays
+        // selected and at the same height on screen, and the other cards rearrange around it.
+        // (If the selected game is hidden, the first game is selected instead.)
+        private void RefreshKeepingSelection(bool resort)
         {
             int index = this._GameGrid.SelectedIndex;
             var selected = index >= 0 && index < this._FilteredGames.Count ? this._FilteredGames[index] : null;
             int top = selected != null ? this._GameGrid.CardTop(index) : 0;
 
-            this._SortedGamesDirty = true;
+            if (resort == true)
+            {
+                this._SortedGamesDirty = true;
+            }
             this.RefreshGames();
 
             if (selected != null && selected.FilteredIndex >= 0)
@@ -231,13 +263,20 @@ namespace SAM.Picker
             if (this._Sort == LibrarySort.ProgressAscending || this._Sort == LibrarySort.ProgressDescending)
             {
                 // The order may change: re-sort, keeping the selected game where it is.
-                this.ResortKeepingSelection();
+                this.RefreshKeepingSelection(resort: true);
                 return;
             }
 
             foreach (var game in this._Games.Values)
             {
                 game.Progress = this._Progress.TryGetValue(game.Id, out var progress) ? progress : null;
+            }
+
+            if (this._HideCompleted == true)
+            {
+                // A game may just have been completed (or no longer is): filter again.
+                this.RefreshKeepingSelection(resort: false);
+                return;
             }
             this._GameGrid.Invalidate();
         }
@@ -268,6 +307,32 @@ namespace SAM.Picker
             }
         }
 
+        private static bool LoadHideCompletedSetting()
+        {
+            try
+            {
+                string path = AppPaths.HideCompletedSetting;
+                return File.Exists(path) == true && File.ReadAllText(path).Trim() == "1";
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                return false;
+            }
+        }
+
+        private static void SaveHideCompletedSetting(bool hide)
+        {
+            try
+            {
+                Directory.CreateDirectory(AppPaths.Data);
+                File.WriteAllText(AppPaths.HideCompletedSetting, hide ? "1" : "0");
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                // the choice just isn't remembered
+            }
+        }
+
         private void ResumeSchedules()
         {
             try
@@ -290,7 +355,7 @@ namespace SAM.Picker
                         continue;
                     }
 
-                    // Same name as SAM.Game's ScheduleDialog.GetMutexName: held while a schedule is open.
+                    // Same name as SAM.Game's SchedulePanel.GetMutexName: held while a schedule is open.
                     if (Mutex.TryOpenExisting(_($"Local\\SAM_Schedule_{accountId}_{gameId}"), out var mutex) == true)
                     {
                         mutex.Dispose();
@@ -349,7 +414,8 @@ namespace SAM.Picker
             }
 
             game.Name = this._SteamClient.SteamApps001.GetAppData(game.Id, "name");
-            game.ImageUrl = null; // app data changed; resolve the logo URL again
+            game.ImageUrl = null; // app data changed; resolve the logo's addresses again
+            game.ImageUrls = null;
             this._SortedGamesDirty = true;
 
             this.AddGameToLogoQueue(game);
@@ -567,6 +633,11 @@ namespace SAM.Picker
                 this._SortedGamesDirty = false;
             }
 
+            // Progress is kept up to date for every game (see OnProgressChanged) whether or not
+            // the list was re-sorted, so the completed filter can rely on it.
+            bool hideCompleted = this._HideCompleted;
+            int completedHidden = 0;
+
             this._FilteredGames.Clear();
             foreach (var info in this._SortedGames)
             {
@@ -590,14 +661,25 @@ namespace SAM.Picker
                     continue;
                 }
 
+                if (hideCompleted == true && IsCompleted(info) == true)
+                {
+                    completedHidden++;
+                    continue;
+                }
+
                 info.FilteredIndex = this._FilteredGames.Count;
                 this._FilteredGames.Add(info);
             }
 
             this._GameGrid.SetItems(this._FilteredGames);
-            this._PickerStatusLabel.Text = this._FilteredGames.Count == this._Games.Count
+            string status = this._FilteredGames.Count == this._Games.Count
                 ? $"{this._Games.Count:N0} games"
                 : $"{this._FilteredGames.Count:N0} of {this._Games.Count:N0} games";
+            if (completedHidden > 0)
+            {
+                status += $" ({completedHidden:N0} completed hidden)";
+            }
+            this._PickerStatusLabel.Text = status;
 
             if (this._FilteredGames.Count > 0)
             {
@@ -629,15 +711,17 @@ namespace SAM.Picker
         private async void DownloadLogo(GameInfo info)
         {
             var imageUrl = info.ImageUrl;
+            var imageUrls = info.ImageUrls;
             this._LogosAttempted.Add(imageUrl);
 
             Bitmap bitmap = null;
+            bool transient = true;
             var logoSize = this._LogoImageList.ImageSize;
             try
             {
                 // Disk cache first, then the network; decoding and resizing happen on a worker
                 // thread. The await resumes on the UI thread.
-                bitmap = await Task.Run(() => LogoCache.LoadAsync(imageUrl, logoSize));
+                (bitmap, transient) = await Task.Run(() => LogoCache.LoadAsync(imageUrls, logoSize));
             }
             catch (Exception)
             {
@@ -653,6 +737,15 @@ namespace SAM.Picker
             {
                 bitmap?.Dispose();
                 return;
+            }
+
+            if (bitmap == null && transient == true)
+            {
+                // Failed for now: the card keeps its letter tile, and the logo is asked for again
+                // when the card is next shown a while from now.
+                this._LogosAttempted.Remove(imageUrl);
+                this._LogosAttempting.Remove(imageUrl);
+                this._LogoRetryAt[imageUrl] = DateTime.UtcNow + LogoRetryAfter;
             }
 
             if (bitmap != null)
@@ -802,17 +895,27 @@ namespace SAM.Picker
             }
         }
 
-        private string GetGameImageUrl(uint id)
+        // Every address worth trying for a game's logo, best first: its small capsule (in Steam's
+        // language, then English), its community logo, then its store header at Steam's newer and
+        // its classic address, which most games have even when the app data names no logo.
+        private string[] GetGameImageUrls(uint id)
         {
-            string candidate;
+            var urls = new List<string>();
+            void Add(string url)
+            {
+                if (urls.Contains(url) == false)
+                {
+                    urls.Add(url);
+                }
+            }
 
             // Read once: this used to be a native call for every game drawn.
             var currentLanguage = this._CurrentLanguage ??= this._SteamClient.SteamApps008.GetCurrentGameLanguage();
 
-            candidate = this._SteamClient.SteamApps001.GetAppData(id, _($"small_capsule/{currentLanguage}"));
+            string candidate = this._SteamClient.SteamApps001.GetAppData(id, _($"small_capsule/{currentLanguage}"));
             if (string.IsNullOrEmpty(candidate) == false)
             {
-                return _($"https://shared.cloudflare.steamstatic.com/store_item_assets/steam/apps/{id}/{candidate}");
+                Add(_($"https://shared.cloudflare.steamstatic.com/store_item_assets/steam/apps/{id}/{candidate}"));
             }
 
             if (currentLanguage != "english")
@@ -820,17 +923,19 @@ namespace SAM.Picker
                 candidate = this._SteamClient.SteamApps001.GetAppData(id, "small_capsule/english");
                 if (string.IsNullOrEmpty(candidate) == false)
                 {
-                    return _($"https://shared.cloudflare.steamstatic.com/store_item_assets/steam/apps/{id}/{candidate}");
+                    Add(_($"https://shared.cloudflare.steamstatic.com/store_item_assets/steam/apps/{id}/{candidate}"));
                 }
             }
 
             candidate = this._SteamClient.SteamApps001.GetAppData(id, "logo");
             if (string.IsNullOrEmpty(candidate) == false)
             {
-                return _($"https://cdn.steamstatic.com/steamcommunity/public/images/apps/{id}/{candidate}.jpg");
+                Add(_($"https://cdn.steamstatic.com/steamcommunity/public/images/apps/{id}/{candidate}.jpg"));
             }
 
-            return null;
+            Add(_($"https://shared.cloudflare.steamstatic.com/store_item_assets/steam/apps/{id}/header.jpg"));
+            Add(_($"https://cdn.cloudflare.steamstatic.com/steam/apps/{id}/header.jpg"));
+            return urls.ToArray();
         }
 
         private void AddGameToLogoQueue(GameInfo info)
@@ -840,13 +945,22 @@ namespace SAM.Picker
                 return;
             }
 
-            // Resolve the URL once per game ("" = no logo available) instead of making up to
-            // three native GetAppData calls every time the item is redrawn.
-            info.ImageUrl ??= this.GetGameImageUrl(info.Id) ?? "";
-            var imageUrl = info.ImageUrl;
-            if (imageUrl.Length == 0)
+            // Resolve the addresses once per game instead of making up to three native
+            // GetAppData calls every time the item is redrawn.
+            if (info.ImageUrls == null)
             {
-                return;
+                info.ImageUrls = this.GetGameImageUrls(info.Id);
+                info.ImageUrl = info.ImageUrls[0];
+            }
+            var imageUrl = info.ImageUrl;
+
+            if (this._LogoRetryAt.TryGetValue(imageUrl, out var retryAt) == true)
+            {
+                if (DateTime.UtcNow < retryAt)
+                {
+                    return; // failed a moment ago: the letter tile stays for now
+                }
+                this._LogoRetryAt.Remove(imageUrl);
             }
 
             if (this._LogoIndexByUrl.TryGetValue(imageUrl, out int imageIndex) == true)
