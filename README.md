@@ -130,7 +130,7 @@ Changes are stored through Steam
 After first run, the SAM folder looks like this:
 
 ```
-upload/
+SteamAchievementManager/
 ├── SAM.Picker.exe                      (Game picker - start here)
 ├── SAM.Game.exe                        (Achievements and statistics window)
 ├── SAM.API.dll                         (Steam client wrapper)
@@ -278,7 +278,7 @@ Open `SAM.sln` in Visual Studio, or build from the repository root:
 dotnet build SAM.sln -c Release -p:Platform=x86
 ```
 
-Release builds go to `upload\`, debug builds to `bin\`. Run the tests with the .NET 10 SDK:
+Everything a build makes goes in `dist\`: release builds to `dist\SteamAchievementManager\` (the portable SAM folder) and debug builds to `dist\SteamAchievementManager-Debug\`. Run the tests with the .NET 10 SDK:
 
 ```
 dotnet run --project SAM.Tests/ScheduleTests.csproj
@@ -321,7 +321,7 @@ On Windows, build `tools\Screenshots\Screenshots.csproj` and run `tools\Screensh
 | `docs/GALLERY.md` | Screenshots of every part of SAM | All |
 | `docs/images/` | Screenshots used in the README, guide and gallery | All |
 | `tools/Screenshots/` | Retakes the screenshots from demo data (see [Screenshots](#screenshots)) | Windows |
-| `upload/` | Release build output (the portable SAM folder) | Windows |
+| `dist/` | Build output: `SteamAchievementManager/` (the portable SAM folder) and `SteamAchievementManager-Debug/` | Windows |
 | `CONTRIBUTING.md` | Commit message conventions and checks to run | All |
 | `SECURITY.md` | How to report a vulnerability privately | All |
 | `.editorconfig` | Line endings, indentation and encoding for editors | All |

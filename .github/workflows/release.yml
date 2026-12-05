@@ -72,9 +72,8 @@ jobs:
           $name = "SteamAchievementManager-$env:VERSION"
           $staging = Join-Path $env:RUNNER_TEMP $name
           New-Item -ItemType Directory -Path $staging | Out-Null
-          Copy-Item upload/*.exe, upload/*.dll, upload/*.exe.config, LICENSE.txt -Destination $staging
+          Copy-Item dist/SteamAchievementManager/*.exe, dist/SteamAchievementManager/*.dll, dist/SteamAchievementManager/*.exe.config, LICENSE.txt -Destination $staging
           git log --format='%h %ad %s' --date=short -n 50 | Out-File (Join-Path $staging 'CHANGES.txt') -Encoding utf8
-          New-Item -ItemType Directory -Path dist | Out-Null
           $zip = "dist/$name.zip"
           Compress-Archive -Path "$staging/*" -DestinationPath $zip
           $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()

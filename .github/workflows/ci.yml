@@ -38,10 +38,10 @@ jobs:
             'SAM.Game.exe', 'SAM.Game.exe.config', 'SAM.Game.pdb',
             'SAM.Picker.exe', 'SAM.Picker.exe.config', 'SAM.Picker.pdb'
           )
-          $actual = Get-ChildItem upload -Name | Sort-Object
+          $actual = Get-ChildItem dist/SteamAchievementManager -Name | Sort-Object
           $extra = $actual | Where-Object { $expected -notcontains $_ }
           $missing = $expected | Where-Object { $actual -notcontains $_ }
-          if ($extra) { Write-Output "::error::Unexpected files in upload: $($extra -join ', ')" }
-          if ($missing) { Write-Output "::error::Missing files in upload: $($missing -join ', ')" }
+          if ($extra) { Write-Output "::error::Unexpected files in dist/SteamAchievementManager: $($extra -join ', ')" }
+          if ($missing) { Write-Output "::error::Missing files in dist/SteamAchievementManager: $($missing -join ', ')" }
           if ($extra -or $missing) { exit 1 }
-          Write-Output "upload contains exactly: $($actual -join ', ')"
+          Write-Output "dist/SteamAchievementManager contains exactly: $($actual -join ', ')"

@@ -80,7 +80,7 @@ Pick a game from the list. Its achievements and statistics open in a separate wi
 dotnet build SAM.sln -c Release -p:Platform=x86
 ```
 
-Release builds go to `upload\` (the portable SAM folder). Run the tests with:
+Release builds go to `dist\SteamAchievementManager\` (the portable SAM folder). Run the tests with:
 
 ```
 dotnet run --project SAM.Tests/ScheduleTests.csproj
