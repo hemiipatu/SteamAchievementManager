@@ -118,21 +118,19 @@ namespace SAM.Screenshots
             Theme.SetMode(ThemeMode.Light);
             await Settle();
 
-            // The schedule window, before a profile is chosen
-            typeof(Manager).GetMethod("OnSchedule", BindingFlags.Instance | BindingFlags.NonPublic)
-                .Invoke(manager, new object[] { manager, EventArgs.Empty });
+            // The Schedule tab, before a profile is chosen
+            Field<TabControl>(manager, "_MainTabControl").SelectedIndex = 2;
             await Settle();
-            var schedule = Application.OpenForms.OfType<ScheduleDialog>().Single(form => form.Visible);
-            Save(WindowCapture.Capture(schedule), @"gallery\schedule.png");
+            var schedule = Field<SchedulePanel>(manager, "_SchedulePanel");
+            Save(WindowCapture.Capture(manager), @"gallery\schedule.png");
 
             // ... and with another (made-up) player's unlock times loaded
             Field<SearchBox>(schedule, "_Profile").Text = DemoData.SourceProfileUrl;
-            typeof(ScheduleDialog).GetMethod("OnLoadPlayer", BindingFlags.Instance | BindingFlags.NonPublic)
+            typeof(SchedulePanel).GetMethod("OnLoadPlayer", BindingFlags.Instance | BindingFlags.NonPublic)
                 .Invoke(schedule, new object[] { schedule, EventArgs.Empty });
             await WaitUntil(() => Field<AchievementSchedule>(schedule, "_Schedule") != null, "the schedule preview");
             await Task.Delay(1500); // its icons
-            Save(WindowCapture.Capture(schedule), "schedule-preview.png");
-            schedule.Hide();
+            Save(WindowCapture.Capture(manager), "schedule-preview.png");
 
             // --- A game Steam has no achievements or stats for
             var empty = await OpenGame(DemoData.NoStatsGame, new Point(120, 100));

@@ -62,17 +62,17 @@ showing an error, and the game's card in the library shows **No achievements** f
 
 ### Choosing a player
 
-**Schedule** in a game's window opens the schedule window. Enter a Steam Community or Steam Hunters profile URL and
-choose **Load player**.
+The **Schedule** tab sits in a game's window beside **Achievements** and **Statistics**. Enter a Steam Community or
+Steam Hunters profile URL and choose **Load player**.
 
-![The schedule window before a player is loaded](images/gallery/schedule.png)
+![The Schedule tab before a player is loaded](images/gallery/schedule.png)
 
 ### The preview
 
 SAM lists the achievements it will unlock, in the order and at the pace that player unlocked them, and the ones it
 skips (here, the ones already unlocked). Long gaps are shortened to a break, with the original wait in brackets.
 
-![The schedule window with a player loaded: five achievements to unlock, long gaps shortened to 10 minutes, and the already unlocked ones skipped](images/schedule-preview.png)
+![The Schedule tab with a player loaded: five achievements to unlock, long gaps shortened to 10 minutes, and the already unlocked ones skipped](images/schedule-preview.png)
 
 ---
 

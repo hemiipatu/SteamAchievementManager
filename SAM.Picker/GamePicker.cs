@@ -355,7 +355,7 @@ namespace SAM.Picker
                         continue;
                     }
 
-                    // Same name as SAM.Game's ScheduleDialog.GetMutexName: held while a schedule is open.
+                    // Same name as SAM.Game's SchedulePanel.GetMutexName: held while a schedule is open.
                     if (Mutex.TryOpenExisting(_($"Local\\SAM_Schedule_{accountId}_{gameId}"), out var mutex) == true)
                     {
                         mutex.Dispose();

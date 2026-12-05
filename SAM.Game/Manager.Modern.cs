@@ -7,13 +7,15 @@ using SAM.UI;
 namespace SAM.Game
 {
     // Windows 11 style layout for the game window, matching the picker:
-    //   header  - game name with a live subtitle; Refresh, Reset, Schedule, Theme, Commit changes
-    //   pivot   - Achievements / Statistics, then a divider
+    //   header  - game name with a live subtitle; Refresh, Reset, Theme, Commit changes
+    //   pivot   - Achievements / Statistics / Schedule, then a divider
     //   page    - Achievements: All / Locked / Unlocked chips, bulk actions, search, the list
     //             Statistics: the stats grid and the editing confirmation
+    //             Schedule: the SchedulePanel, once opened (a note until then)
     internal partial class Manager
     {
-        private readonly ToolStripButton _ScheduleButton;
+        private TabPage _ScheduleTabPage;
+        private Label _ScheduleWaitLabel;
         private PivotBar _Pivot;
         private SearchBox _AchievementSearch;
         private Label _SubtitleLabel;
@@ -93,7 +95,6 @@ namespace SAM.Game
 
             var refresh = IconButton(Glyph.Refresh, "Refresh");
             var reset = new ModernButton { Kind = ButtonKind.Danger, Glyph = Glyph.Reset, Text = "Reset" };
-            var schedule = new ModernButton { Kind = ButtonKind.Secondary, Glyph = Glyph.Schedule, Text = "Schedule" };
             var theme = IconButton(Glyph.Palette, "Theme");
             var commit = new ModernButton
             {
@@ -104,7 +105,6 @@ namespace SAM.Game
             };
             tips.SetToolTip(refresh, "Reload achievements and statistics");
             tips.SetToolTip(reset, "Reset achievements and/or statistics for this game");
-            tips.SetToolTip(schedule, "Schedule achievements using another player's unlock times");
             tips.SetToolTip(theme, "Theme");
             tips.SetToolTip(commit, "Save the checked achievements and edited statistics to Steam");
 
@@ -121,7 +121,6 @@ namespace SAM.Game
 
             refresh.Click += (sender, e) => this.OnRefresh(sender, e);
             reset.Click += (sender, e) => this.OnResetAllStats(sender, e);
-            schedule.Click += (sender, e) => this.OnSchedule(sender, e);
             commit.Click += (sender, e) => this.OnStore(sender, e);
 
             ThemeFlyout themeFlyout = null;
@@ -139,7 +138,7 @@ namespace SAM.Game
                 Margin = Padding.Empty,
                 Anchor = AnchorStyles.Right,
             };
-            actions.Controls.AddRange(new Control[] { refresh, theme, schedule, reset, commit });
+            actions.Controls.AddRange(new Control[] { refresh, theme, reset, commit });
 
             var header = new TableLayoutPanel
             {
@@ -153,7 +152,7 @@ namespace SAM.Game
             header.Controls.Add(titleStack, 0, 0);
 
             // --- Pivot instead of the old tab strip, with the actions on the same row (right)
-            this._Pivot = new PivotBar("Achievements", "Statistics")
+            this._Pivot = new PivotBar("Achievements", "Statistics", "Schedule")
             {
                 Font = Theme.MakeFont(11f),
                 Margin = new Padding(Theme.S(12), 0, 0, 0),
@@ -172,7 +171,27 @@ namespace SAM.Game
             pivotRow.Controls.Add(this._Pivot, 0, 0);
             pivotRow.Controls.Add(actions, 1, 0);
             this._Pivot.SelectedIndexChanged += (sender, e) => this._MainTabControl.SelectedIndex = this._Pivot.SelectedIndex;
-            this._MainTabControl.SelectedIndexChanged += (sender, e) => this._Pivot.SelectedIndex = this._MainTabControl.SelectedIndex;
+            this._MainTabControl.SelectedIndexChanged += (sender, e) =>
+            {
+                this._Pivot.SelectedIndex = this._MainTabControl.SelectedIndex;
+                if (this._MainTabControl.SelectedTab == this._ScheduleTabPage)
+                {
+                    this.OpenSchedule();
+                }
+            };
+
+            // --- Schedule page: unlock achievements at the pace of another player's unlocks. The
+            // panel is made the first time the tab is shown (see OpenSchedule); until then, a note.
+            this._ScheduleTabPage = new TabPage("Schedule") { Padding = Padding.Empty };
+            this._ScheduleWaitLabel = new Label
+            {
+                Dock = DockStyle.Fill,
+                TextAlign = ContentAlignment.MiddleCenter,
+                Tag = "muted",
+                Text = "The schedule opens once the game's achievements have loaded.",
+            };
+            this._ScheduleTabPage.Controls.Add(this._ScheduleWaitLabel);
+            this._MainTabControl.TabPages.Add(this._ScheduleTabPage);
 
             // --- Achievements page: chips, bulk actions and search above the list
             var chipAll = new ModernButton { Kind = ButtonKind.Chip, Text = "All", Checked = true };

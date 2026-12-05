@@ -63,7 +63,7 @@ namespace SAM.Game
 
         private readonly API.Callbacks.UserStatsReceived _UserStatsReceivedCallback;
         private readonly API.Callbacks.UserStatsStored _UserStatsStoredCallback;
-        private ScheduleDialog _ScheduleDialog;
+        private SchedulePanel _SchedulePanel;
         private bool _AutoResumeChecked;
 
         //private API.Callback<APITypes.UserStatsStored> UserStatsStoredCallback;
@@ -127,13 +127,6 @@ namespace SAM.Game
 
             this._UserStatsStoredCallback = client.CreateAndRegisterCallback<API.Callbacks.UserStatsStored>();
             this._UserStatsStoredCallback.OnRun += this.OnUserStatsStored;
-
-            this._ScheduleButton = new ToolStripButton("Schedule")
-            {
-                ToolTipText = "Schedule achievements using another player's unlock times.",
-            };
-            this._ScheduleButton.Click += this.OnSchedule;
-            this._MainToolStrip.Items.Add(this._ScheduleButton);
 
             this.FormClosing += this.OnManagerClosing;
 
@@ -437,7 +430,7 @@ namespace SAM.Game
 
             if (param.SteamIdUser != this._SteamClient.SteamUser.GetSteamId())
             {
-                this._ScheduleDialog?.OnUserStatsReceived(param);
+                this._SchedulePanel?.OnUserStatsReceived(param);
                 return;
             }
 
@@ -520,26 +513,31 @@ namespace SAM.Game
             }
             this.EnableInput();
             this.TryAutoResumeSchedule();
+            if (this._MainTabControl.SelectedTab == this._ScheduleTabPage)
+            {
+                this.OpenSchedule(); // the tab was waiting for the achievements
+            }
         }
 
         private void OnUserStatsStored(APITypes.UserStatsStored param)
         {
-            this._ScheduleDialog?.OnUserStatsStored(param);
+            this._SchedulePanel?.OnUserStatsStored(param);
         }
 
-        private void OnSchedule(object sender, EventArgs e)
+        // Opens this game's schedule in the Schedule tab, the first time the tab is shown once the
+        // achievements have loaded. Until then the tab says what it's waiting for.
+        private void OpenSchedule()
         {
-            // The schedule window lives as long as this window; reopen it if it was closed.
-            if (this._ScheduleDialog != null)
+            if (this._SchedulePanel != null)
             {
-                this.ShowScheduleDialog();
                 return;
             }
 
             if (this._AchievementDefinitions.Count == 0 || !this._StoreButton.Enabled)
             {
-                SAM.UI.ThemedMessageBox.Show(this, "Wait until the game's achievements have loaded.", "Schedule",
-                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+                this._ScheduleWaitLabel.Text = this._StoreButton.Enabled == true && this._AchievementDefinitions.Count == 0
+                    ? "This game has no achievements to schedule."
+                    : "The schedule opens once the game's achievements have loaded.";
                 return;
             }
 
@@ -547,76 +545,77 @@ namespace SAM.Game
                 this._AchievementListView.Items.Cast<ListViewItem>().Any(item =>
                     item.Tag is Stats.AchievementInfo info && item.Checked != info.IsAchieved))
             {
-                SAM.UI.ThemedMessageBox.Show(this, "Commit or discard your pending changes first.", "Schedule",
-                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                this._ScheduleWaitLabel.Text = "Commit or discard your pending changes first, then come back to this tab.";
                 return;
             }
 
-            if (this.CreateScheduleDialog(interactive: true))
-            {
-                this.ShowScheduleDialog();
-            }
+            this._ScheduleWaitLabel.Text = this.CreateSchedulePanel() ?? "";
         }
 
-        private bool CreateScheduleDialog(bool interactive)
+        // Returns null once the schedule is open in its tab, or why it couldn't be opened.
+        private string CreateSchedulePanel()
         {
-            // Disposed in the finally block unless ownership passes to this._ScheduleDialog.
-            ScheduleDialog dialog = null;
+            // Disposed in the finally block unless ownership passes to this._SchedulePanel.
+            SchedulePanel panel = null;
             try
             {
-                dialog = new ScheduleDialog(this._GameId, this._SteamClient, this._AchievementDefinitions)
+                panel = new SchedulePanel(this._GameId, this._SteamClient, this._AchievementDefinitions)
                 {
-                    Owner = this,
+                    Dock = DockStyle.Fill,
                 };
-                if (dialog.Initialize(interactive) == false)
+                string problem = panel.Initialize();
+                if (problem != null)
                 {
-                    return false;
+                    return problem;
                 }
 
-                dialog.AchievementUnlocked += this.OnScheduledAchievementUnlocked;
-                this._ScheduleDialog = dialog;
-                dialog = null;
-                return true;
+                panel.AchievementUnlocked += this.OnScheduledAchievementUnlocked;
+                panel.ShowRequested += this.ShowScheduleTab;
+                this._ScheduleWaitLabel.Visible = false;
+                this._ScheduleTabPage.Controls.Add(panel);
+                this._SchedulePanel = panel;
+                panel = null;
+                SAM.UI.Theme.Restyle(this);
+                return null;
             }
             finally
             {
-                dialog?.Dispose();
+                panel?.Dispose();
             }
         }
 
-        private void ShowScheduleDialog()
+        private void ShowScheduleTab()
         {
-            if (this._ScheduleDialog.Visible == false)
+            if (this.IsDisposed == false)
             {
-                this._ScheduleDialog.Show();
+                this._MainTabControl.SelectedTab = this._ScheduleTabPage;
             }
-            this._ScheduleDialog.Activate();
         }
 
         // Runs once, after this game's stats first load: continue a schedule that was running
-        // when its window or SAM was last closed.
+        // when its game window or SAM was last closed.
         private void TryAutoResumeSchedule()
         {
-            if (this._AutoResumeChecked == true || this._ScheduleDialog != null)
+            if (this._AutoResumeChecked == true || this._SchedulePanel != null)
             {
                 return;
             }
             this._AutoResumeChecked = true;
 
-            if (ScheduleDialog.HasAutoResumeSchedule(this._SteamClient.SteamUser.GetSteamId(), this._GameId) == false)
+            if (SchedulePanel.HasAutoResumeSchedule(this._SteamClient.SteamUser.GetSteamId(), this._GameId) == false)
             {
                 return;
             }
 
-            // Not interactive: if the schedule is already running in another SAM window, leave it.
-            if (this.CreateScheduleDialog(interactive: false) == false)
+            // If the schedule is already running in another SAM window, leave it there.
+            if (this.CreateSchedulePanel() != null)
             {
                 return;
             }
 
-            if (this._ScheduleDialog.ResumeAutomatically() == true)
+            if (this._SchedulePanel.ResumeAutomatically() == true)
             {
-                this.ShowScheduleDialog();
+                this.ShowScheduleTab();
             }
         }
 
@@ -658,13 +657,13 @@ namespace SAM.Game
 
         private void OnManagerClosing(object sender, FormClosingEventArgs e)
         {
-            if (e.Cancel == true || this._ScheduleDialog == null)
+            if (e.Cancel == true || this._SchedulePanel == null)
             {
                 return;
             }
 
             // Saves schedule progress; a running schedule resumes next time this game is opened.
-            if (this._ScheduleDialog.Shutdown(interactive: e.CloseReason == CloseReason.UserClosing) == false)
+            if (this._SchedulePanel.Shutdown(interactive: e.CloseReason == CloseReason.UserClosing) == false)
             {
                 e.Cancel = true;
             }

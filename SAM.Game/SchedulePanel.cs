@@ -17,11 +17,11 @@ using SAM.UI;
 
 namespace SAM.Game
 {
-    // The schedule window. One instance lives for as long as its game window (Manager): closing
-    // it only hides it, and a running schedule keeps going in the background. When the game
+    // The game window's Schedule tab. One instance lives for as long as its game window
+    // (Manager), and a running schedule keeps going while another tab is shown. When the game
     // window closes, progress is saved and the schedule's Active flag is kept, so it resumes
     // automatically the next time SAM opens this game.
-    internal sealed class ScheduleDialog : Form
+    internal sealed class SchedulePanel : UserControl
     {
         private static readonly string[] ColumnTitles = { "Achievement", "Source unlock (local time)", "Wait after previous" };
 
@@ -91,7 +91,10 @@ namespace SAM.Game
         // Raised after each scheduled achievement is confirmed unlocked (argument: achievement id).
         public event Action<string> AchievementUnlocked;
 
-        public ScheduleDialog(long gameId, API.Client client, List<Stats.AchievementDefinition> definitions)
+        // Raised before a message about the schedule, so the game window can show this tab first.
+        public event Action ShowRequested;
+
+        public SchedulePanel(long gameId, API.Client client, List<Stats.AchievementDefinition> definitions)
         {
             this._GameId = gameId;
             this._Client = client;
@@ -100,24 +103,18 @@ namespace SAM.Game
             this._Path = GetSchedulePath(this._AccountId, gameId);
             this._Mutex = new Mutex(false, GetMutexName(this._AccountId, gameId));
 
-            this.Text = "Achievement schedule";
-            this.Icon = System.Drawing.Icon.FromHandle(Resources.Schedule.GetHicon());
-            this.ShowInTaskbar = false;
             this.Font = Theme.MakeFont(9f);
-            this.Width = Theme.S(980);
-            this.Height = Theme.S(700);
-            this.StartPosition = FormStartPosition.CenterParent;
-            this.MinimumSize = new System.Drawing.Size(Theme.S(780), Theme.S(540));
 
-            // Title, profile row, list, adjustment card, actions, status.
+            // Explanation, profile row, list, adjustment card, actions, status. The game window's
+            // header above already names the game.
             var layout = new TableLayoutPanel
             {
                 Dock = DockStyle.Fill,
                 ColumnCount = 1,
-                RowCount = 7,
-                Padding = new Padding(Theme.S(24), Theme.S(18), Theme.S(24), Theme.S(12)),
+                RowCount = 6,
+                Padding = new Padding(Theme.S(24), Theme.S(14), Theme.S(24), Theme.S(12)),
             };
-            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
@@ -125,13 +122,6 @@ namespace SAM.Game
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
-            var titleLabel = new Label
-            {
-                Text = "Achievement schedule",
-                AutoSize = true,
-                Font = Theme.MakeFont(17f, System.Drawing.FontStyle.Bold, display: true),
-                Margin = new Padding(0, 0, 0, Theme.S(2)),
-            };
             var subtitleLabel = new Label
             {
                 Text = "Unlock this game's achievements at the same pace as another player.",
@@ -241,9 +231,8 @@ namespace SAM.Game
                 Margin = Padding.Empty,
             };
 
-            layout.Controls.Add(titleLabel, 0, 0);
-            layout.Controls.Add(subtitleLabel, 0, 1);
-            layout.Controls.Add(input, 0, 2);
+            layout.Controls.Add(subtitleLabel, 0, 0);
+            layout.Controls.Add(input, 0, 1);
             // Labels and the checkbox line up with the middle of the number fields.
             var labelMargin = new Padding(Theme.S(4), Theme.S(8), Theme.S(4), 0);
             this._Settings.Controls.AddRange(new Control[]
@@ -264,9 +253,9 @@ namespace SAM.Game
             {
                 box.Margin = new Padding(Theme.S(4), 0, Theme.S(4), 0);
             }
-            layout.Controls.Add(this._List, 0, 3);
-            layout.Controls.Add(card, 0, 4);
-            layout.Controls.Add(actions, 0, 5);
+            layout.Controls.Add(this._List, 0, 2);
+            layout.Controls.Add(card, 0, 3);
+            layout.Controls.Add(actions, 0, 4);
             // The status line sits in a small box centred under the actions: just tall enough for
             // its text, with the same space above and below it.
             var statusBox = new CardPanel
@@ -281,7 +270,7 @@ namespace SAM.Game
             // Padding only applies to docked children, so place the label inside it ourselves.
             this._Status.Location = new Point(statusBox.Padding.Left, statusBox.Padding.Top);
             statusBox.Controls.Add(this._Status);
-            layout.Controls.Add(statusBox, 0, 6);
+            layout.Controls.Add(statusBox, 0, 5);
             this.Controls.Add(layout);
 
             this._BreakEnabled.CheckedChanged += this.OnSettingsChanged;
@@ -311,16 +300,15 @@ namespace SAM.Game
             };
             this._List.ColumnHeaderMouseClick += this.OnColumnClick;
             this._Timer.Tick += this.OnTick;
-            this.FormClosing += this.OnClosing;
             this._Status.Text = "Enter a Steam or Steam Hunters profile URL.";
             this.UpdateButtons();
 
-            Theme.Attach(this);
+            // Colours come from the game window's theme, which styles this tab with the rest.
             EventHandler recolor = (sender, e) => this.RefreshList();
             Theme.Changed += recolor;
-            this.FormClosed += (sender, e) => Theme.Changed -= recolor;
-            this.FormClosed += (sender, e) =>
+            this.Disposed += (sender, e) =>
             {
+                Theme.Changed -= recolor;
                 this._LoadReveal.Dispose();
                 foreach (var icon in this._Icons.Values)
                 {
@@ -358,7 +346,9 @@ namespace SAM.Game
 
         // Takes the per-account/game lock and loads any saved schedule. Returns false when the
         // schedule is open elsewhere or the saved file is unusable; the dialog must then be disposed.
-        public bool Initialize(bool interactive)
+        // Takes this account and game's schedule lock and loads its saved schedule, if any.
+        // Returns null when ready, or why the schedule can't be opened here.
+        public string Initialize()
         {
             try
             {
@@ -371,12 +361,7 @@ namespace SAM.Game
 
             if (!this._HasLock)
             {
-                if (interactive)
-                {
-                    this.ShowMessage("A schedule for this account and game is already open in another SAM window.", "Schedule",
-                        MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                }
-                return false;
+                return "This game's schedule is already open in another SAM window.";
             }
 
             try
@@ -396,22 +381,17 @@ namespace SAM.Game
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidOperationException || ex is XmlException)
             {
                 this._Schedule = null;
-                if (interactive)
-                {
-                    this.ShowMessage("Could not load the saved schedule: " + ex.Message, "Schedule error",
-                        MessageBoxButtons.OK, MessageBoxIcon.Error);
-                }
                 this._Mutex.ReleaseMutex();
                 this._HasLock = false;
-                return false;
+                return "The saved schedule couldn't be loaded: " + ex.Message;
             }
 
             this._Timer.Start();
             this.UpdateButtons();
-            return true;
+            return null;
         }
 
-        // Continues a schedule that was running when the window or SAM was last closed, without
+        // Continues a schedule that was running when the game window or SAM was last closed, without
         // asking again (the user already confirmed it when they started it).
         public bool ResumeAutomatically()
         {
@@ -859,7 +839,7 @@ namespace SAM.Game
             using (var dialog = new ScheduleWaitDialog(entry.Name, this._Schedule.EffectiveWaitTicks(index),
                 entry.WaitTicks, minimum, alreadyWaited, entry.HasOverride))
             {
-                if (dialog.ShowDialog(this) != DialogResult.OK)
+                if (dialog.ShowDialog(this.FindForm()) != DialogResult.OK)
                 {
                     return;
                 }
@@ -1030,16 +1010,17 @@ namespace SAM.Game
             this._Speed.Enabled = canAdjust;
         }
 
-        // Shows a message box; brings the (possibly hidden) schedule window back first so the user
-        // can see which schedule the message is about.
+        // Shows a message box; brings the Schedule tab to the front first so the user can see
+        // which schedule the message is about.
         private DialogResult ShowMessage(string text, string caption, MessageBoxButtons buttons, MessageBoxIcon icon)
         {
-            if (!this.Visible && !this._ShutDown && this.Owner != null && this.Owner.Visible)
+            if (!this._ShutDown)
             {
-                this.Show();
+                this.ShowRequested?.Invoke();
             }
-            return this.Visible
-                ? SAM.UI.ThemedMessageBox.Show(this, text, caption, buttons, icon)
+            var owner = this.FindForm();
+            return owner != null && owner.Visible
+                ? SAM.UI.ThemedMessageBox.Show(owner, text, caption, buttons, icon)
                 : SAM.UI.ThemedMessageBox.Show(text, caption, buttons, icon);
         }
 
@@ -1253,23 +1234,6 @@ namespace SAM.Game
             {
                 this.ShowMessage("Could not delete the schedule: " + ex.Message, "Schedule error",
                     MessageBoxButtons.OK, MessageBoxIcon.Error);
-            }
-        }
-
-        private void OnClosing(object sender, FormClosingEventArgs e)
-        {
-            if (e.CloseReason == CloseReason.UserClosing && !this._ShutDown)
-            {
-                // Closing the schedule window only hides it; a running schedule keeps going.
-                e.Cancel = true;
-                this.Hide();
-                return;
-            }
-
-            // The game window or Windows is closing.
-            if (!this.Shutdown(interactive: e.CloseReason == CloseReason.FormOwnerClosing))
-            {
-                e.Cancel = true;
             }
         }
 

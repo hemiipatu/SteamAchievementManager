@@ -9,7 +9,7 @@ namespace SAM.Screenshots
     internal static class DemoData
     {
         // Made-up accounts: account numbers far above any Steam has given out, so the IDs shown
-        // (the schedule window prints the source player's) belong to no one.
+        // (the Schedule tab prints the source player's) belong to no one.
         public const ulong SteamId = 76561197960265728UL + 4000000001UL;
 
         internal sealed class Game
@@ -160,7 +160,7 @@ namespace SAM.Screenshots
             return Achievements.FirstOrDefault(a => a.Id == id);
         }
 
-        // Another made-up player, whose unlock times the schedule window copies: they have every
+        // Another made-up player, whose unlock times the Schedule tab copies: they have every
         // achievement, unlocked a few hours apart over a week in August.
         public const ulong SourcePlayer = SteamId + 1;
 

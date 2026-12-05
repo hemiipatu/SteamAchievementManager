@@ -17,7 +17,7 @@
 
 ![The library: game logos with completion badges, letter tiles for games without art, filter chips, Hide completed, search and sorting](docs/images/games-list.png)
 
-More screenshots, including dark mode, sorting with completed games hidden, the schedule window and a game without achievements, are in the [Gallery](docs/GALLERY.md).
+More screenshots, including dark mode, sorting with completed games hidden, the Schedule tab and a game without achievements, are in the [Gallery](docs/GALLERY.md).
 
 ### What It Does
 
@@ -74,18 +74,18 @@ For detailed installation, verification, updating and uninstallation steps, see 
 | Edit statistics | Open **Statistics**, tick the confirmation box, edit values, then **Commit changes** |
 | Undo everything for a game | **Reset** (achievements and/or statistics; asks to confirm) |
 | Reload a game from Steam | Refresh button (↻) in the game window |
-| Schedule unlocks | **Schedule** (see [Scheduling Achievements](#scheduling-achievements)) |
+| Schedule unlocks | The **Schedule** tab in the game window (see [Scheduling Achievements](#scheduling-achievements)) |
 | Change the theme | Palette button at the top of either window |
 
 ### Scheduling Achievements
 
 Scheduling unlocks a game's achievements at the same pace as another player.
 
-1. Open a game and select **Schedule**.
+1. Open a game and select the **Schedule** tab, beside **Achievements** and **Statistics**. It opens once the game's achievements have loaded and there are no uncommitted changes.
 2. Enter a Steam Community or Steam Hunters profile URL (`/id/...` or `/profiles/...`) and choose **Load player**. Check the displayed Steam ID; Steam Hunters vanity URLs are resolved as Steam Community vanity URLs. No Steam Web API key is needed, but Steam must be able to retrieve the player's achievements.
 3. Review the scheduled and skipped achievements, then choose **Start / resume**. **Pause** stops it and **Delete schedule** removes it.
 
-![The schedule window with a player loaded: five achievements to unlock at that player's pace, long gaps shortened to a 10-minute break, and the already unlocked ones skipped](docs/images/schedule-preview.png)
+![The Schedule tab with a player loaded: five achievements to unlock at that player's pace, long gaps shortened to a 10-minute break, and the already unlocked ones skipped](docs/images/schedule-preview.png)
 
 #### Timing
 
@@ -99,7 +99,7 @@ Scheduling unlocks a game's achievements at the same pace as another player.
 
 A started schedule runs until it is paused, deleted, completed, or stopped by a Steam error. Steam and SAM must be running for it to progress.
 
-- Closing the schedule window only hides it; choose **Schedule** to show it again.
+- A running schedule keeps going while you use the **Achievements** or **Statistics** tab; achievements it unlocks are ticked there as they happen.
 - Closing the game window or SAM saves progress. Starting SAM reopens the game window for every schedule that was still running, and the schedule resumes. Time while SAM is closed does not count towards the wait.
 - A schedule stopped by **Pause** or a Steam error must be resumed manually.
 
@@ -194,7 +194,7 @@ Use the palette button at the top of either window to choose **Use system settin
 
 ### Schedule Wait Adjustment
 
-Open **Wait adjustment** in the schedule window to set the long-gap threshold, the break that replaces it and the speed multiplier. The settings are saved with each schedule.
+Open **Wait adjustment** in the **Schedule** tab to set the long-gap threshold, the break that replaces it and the speed multiplier. The settings are saved with each schedule.
 
 ### Clearing Downloads
 
@@ -287,7 +287,7 @@ dotnet run --project SAM.Tests/ScheduleTests.csproj
 ### Screenshots
 
 The screenshots in `docs/images/` come from demo data, not a real account. `tools/Screenshots/` builds SAM's own
-library, game and schedule windows from their source, with a stand-in for Steam and the network that serves made-up
+library and game windows from their source, with a stand-in for Steam and the network that serves made-up
 games, achievements, art and players, so nothing talks to Steam or goes online. It takes the ones in this file and the
 [Gallery](docs/GALLERY.md)'s (in `docs/images/gallery/`). After a change to the windows, retake them from WSL (the
 windows open briefly on the Windows desktop):
@@ -332,8 +332,6 @@ On Windows, build `tools\Screenshots\Screenshots.csproj` and run `tools\Screensh
 
 This project is licensed under the **zlib License**. See [LICENSE.txt](LICENSE.txt) file for details.
 
-The schedule window icon is from the [Fugue Icons](https://p.yusukekamiyamane.com/) set.
-
 ## 🤝 Contributing
 
 To report issues or suggest improvements:
@@ -352,7 +350,6 @@ To report issues or suggest improvements:
 - [Steam Client](https://store.steampowered.com/about/)
 - [Steam Hunters](https://steamhunters.com/)
 - [.NET Framework 4.8](https://dotnet.microsoft.com/download/dotnet-framework/net48)
-- [Fugue Icons](https://p.yusukekamiyamane.com/)
 
 ---
 

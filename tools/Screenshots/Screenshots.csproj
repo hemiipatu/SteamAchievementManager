@@ -34,7 +34,6 @@
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="..\..\SAM.Picker\SAM.ico" LogicalName="SAM.Picker.SAM.ico" />
-    <EmbeddedResource Include="..\..\SAM.Game\Resources\clock--arrow.png" LogicalName="SAM.Game.clock--arrow.png" />
     <EmbeddedResource Include="..\..\SAM.API\Pink.ico" LogicalName="SAM.Game.Pink.ico" />
   </ItemGroup>
 </Project>
