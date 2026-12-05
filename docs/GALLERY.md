@@ -47,7 +47,7 @@ use **Lock all**, **Invert** and **Unlock all** on the ones shown, then **Commit
 
 The **Statistics** tab lists the game's stats. Tick the confirmation box to edit them.
 
-![The Statistics tab: five stats with their values, and the confirmation box for editing them](images/game-statistics.png)
+![The Statistics tab: five stats with their values, and the confirmation box for editing them](images/gallery/game-statistics.png)
 
 ### Games without achievements
 

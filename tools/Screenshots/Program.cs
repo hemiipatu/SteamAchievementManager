@@ -109,7 +109,7 @@ namespace SAM.Screenshots
 
             Field<TabControl>(manager, "_MainTabControl").SelectedIndex = 1;
             await Settle();
-            Save(WindowCapture.Capture(manager), "game-statistics.png");
+            Save(WindowCapture.Capture(manager), @"gallery\game-statistics.png");
             Field<TabControl>(manager, "_MainTabControl").SelectedIndex = 0;
 
             Theme.SetMode(ThemeMode.Dark);
