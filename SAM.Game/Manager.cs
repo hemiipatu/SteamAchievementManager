@@ -555,17 +555,15 @@ namespace SAM.Game
         // Returns null once the schedule is open in its tab, or why it couldn't be opened.
         private string CreateSchedulePanel()
         {
-            // Disposed in the finally block unless ownership passes to this._SchedulePanel.
-            SchedulePanel panel = null;
+            // Disposed here unless ownership passes to this._SchedulePanel.
+            var panel = new SchedulePanel(this._GameId, this._SteamClient, this._AchievementDefinitions);
             try
             {
-                panel = new SchedulePanel(this._GameId, this._SteamClient, this._AchievementDefinitions)
-                {
-                    Dock = DockStyle.Fill,
-                };
+                panel.Dock = DockStyle.Fill;
                 string problem = panel.Initialize();
                 if (problem != null)
                 {
+                    panel.Dispose();
                     return problem;
                 }
 
@@ -574,14 +572,15 @@ namespace SAM.Game
                 this._ScheduleWaitLabel.Visible = false;
                 this._ScheduleTabPage.Controls.Add(panel);
                 this._SchedulePanel = panel;
-                panel = null;
-                SAM.UI.Theme.Restyle(this);
-                return null;
             }
-            finally
+            catch
             {
-                panel?.Dispose();
+                panel.Dispose();
+                throw;
             }
+
+            SAM.UI.Theme.Restyle(this);
+            return null;
         }
 
         private void ShowScheduleTab()
