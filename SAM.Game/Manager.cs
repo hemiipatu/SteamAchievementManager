@@ -555,32 +555,40 @@ namespace SAM.Game
         // Returns null once the schedule is open in its tab, or why it couldn't be opened.
         private string CreateSchedulePanel()
         {
-            // Disposed here unless ownership passes to this._SchedulePanel.
-            var panel = new SchedulePanel(this._GameId, this._SteamClient, this._AchievementDefinitions);
+            // The field owns the panel from the start, so a panel that can't open is discarded through it.
+            // Nothing else reads the field before this method returns: Initialize runs no message loop.
+            this._SchedulePanel = new SchedulePanel(this._GameId, this._SteamClient, this._AchievementDefinitions)
+            {
+                Dock = DockStyle.Fill,
+            };
             try
             {
-                panel.Dock = DockStyle.Fill;
-                string problem = panel.Initialize();
+                string problem = this._SchedulePanel.Initialize();
                 if (problem != null)
                 {
-                    panel.Dispose();
+                    this.DiscardSchedulePanel();
                     return problem;
                 }
 
-                panel.AchievementUnlocked += this.OnScheduledAchievementUnlocked;
-                panel.ShowRequested += this.ShowScheduleTab;
+                this._SchedulePanel.AchievementUnlocked += this.OnScheduledAchievementUnlocked;
+                this._SchedulePanel.ShowRequested += this.ShowScheduleTab;
                 this._ScheduleWaitLabel.Visible = false;
-                this._ScheduleTabPage.Controls.Add(panel);
-                this._SchedulePanel = panel;
+                this._ScheduleTabPage.Controls.Add(this._SchedulePanel);
             }
             catch
             {
-                panel.Dispose();
+                this.DiscardSchedulePanel();
                 throw;
             }
 
             SAM.UI.Theme.Restyle(this);
             return null;
+        }
+
+        private void DiscardSchedulePanel()
+        {
+            this._SchedulePanel.Dispose();
+            this._SchedulePanel = null;
         }
 
         private void ShowScheduleTab()
