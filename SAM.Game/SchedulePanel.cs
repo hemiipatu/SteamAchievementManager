@@ -38,6 +38,7 @@ namespace SAM.Game
             Placeholder = "Steam Community or Steam Hunters profile URL (https://steamcommunity.com/id/...)",
         };
         private readonly ModernButton _Load = new() { Text = "Load player", Kind = ButtonKind.Secondary };
+        private readonly ModernButton _FindPlayers = new() { Text = "Find players", Kind = ButtonKind.Secondary };
         private readonly Motion _LoadReveal;
         private readonly ModernButton _Start = new() { Text = "Start / resume", Kind = ButtonKind.Primary };
         private readonly ModernButton _Pause = new() { Text = "Pause", Kind = ButtonKind.Secondary };
@@ -131,10 +132,15 @@ namespace SAM.Game
             };
 
             // "Load player" stays hidden until there is something to load: it slides in from the
-            // right (the address field giving up the room) once the field has text.
-            var input = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, AutoSize = true };
+            // right (the address field giving up the room) once the field has text. "Find players"
+            // always sits at the end of the row.
+            var input = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, AutoSize = true };
             input.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             input.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 0));
+            this._FindPlayers.Margin = new Padding(Theme.S(10), 0, 0, 0);
+            this._FindPlayers.Width = Math.Max(Theme.S(120), this._FindPlayers.GetPreferredSize(Size.Empty).Width);
+            this._FindPlayers.Height = this._Profile.Height;
+            input.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, this._FindPlayers.Width + Theme.S(10)));
             this._Profile.Margin = Padding.Empty;
             this._Load.Margin = Padding.Empty;
             this._Load.Dock = DockStyle.Right;
@@ -143,6 +149,7 @@ namespace SAM.Game
             loadHost.Controls.Add(this._Load);
             input.Controls.Add(this._Profile, 0, 0);
             input.Controls.Add(loadHost, 1, 0);
+            input.Controls.Add(this._FindPlayers, 2, 0);
             int loadSpace = this._Load.Width + Theme.S(10);
             this._LoadReveal = new Motion(this);
             this._LoadReveal.Changed += () =>
@@ -279,6 +286,7 @@ namespace SAM.Game
             this._Speed.ValueChanged += this.OnSettingsChanged;
 
             this._Load.Click += this.OnLoadPlayer;
+            this._FindPlayers.Click += this.OnFindPlayers;
             this._Start.Click += this.OnStart;
             this._Pause.Click += this.OnPause;
             this._Delete.Click += this.OnDelete;
@@ -570,6 +578,23 @@ namespace SAM.Game
             this._Status.Text = $"Source Steam ID {source}. Eligible: {items.Count}; already unlocked: {alreadyUnlocked}; missing time: {noTime}; protected: {protectedCount}.";
             this.RefreshList();
             this.UpdateButtons();
+        }
+
+        // Steam has no list of the players who completed a game, so this opens Steam Hunters' list
+        // in the browser; a player's profile URL from there can be pasted into the field.
+        private void OnFindPlayers(object sender, EventArgs e)
+        {
+            string url = "https://steamhunters.com/apps/" + this._GameId.ToString(CultureInfo.InvariantCulture) + "/users?state=perfect";
+            try
+            {
+                using (Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }))
+                {
+                }
+            }
+            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception || ex is InvalidOperationException)
+            {
+                this._Status.Text = "Could not open the browser. Players who completed this game: " + url;
+            }
         }
 
         #region icons and the Load player button
