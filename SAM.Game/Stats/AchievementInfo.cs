@@ -31,6 +31,9 @@ namespace SAM.Game.Stats
         public bool IsAchieved;
         public DateTime? UnlockTime;
         public int Permission;
+        public int GroupId;
+        public bool IsArchived;
+        public bool CanUnlock = true;
         public string IconNormal;
         public string IconLocked;
         public string Name;

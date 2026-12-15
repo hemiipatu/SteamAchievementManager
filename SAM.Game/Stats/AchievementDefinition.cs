@@ -32,6 +32,13 @@ namespace SAM.Game.Stats
         public bool IsHidden;
         public int Permission;
 
+        // Steam achievement set (0 = base game) and whether the achievement is archived; see AchievementSets.
+        public int GroupId;
+        public bool IsArchived;
+
+        // False when Steam won't unlock it for this account: archived, or in a DLC set it doesn't own.
+        public bool CanUnlock = true;
+
         public override string ToString()
         {
             return $"{this.Name ?? this.Id ?? base.ToString()}: {this.Permission}";
