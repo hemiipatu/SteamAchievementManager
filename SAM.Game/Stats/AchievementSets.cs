@@ -95,8 +95,13 @@ namespace SAM.Game.Stats
         // Position of a set in display order (unknown sets count as the base game).
         public static int Position(int groupId, IReadOnlyList<AchievementSet> sets)
         {
+            if (sets == null)
+            {
+                return 0;
+            }
+
             int resolved = Resolve(groupId, sets);
-            for (int index = 0; index < (sets?.Count ?? 0); index++)
+            for (int index = 0; index < sets.Count; index++)
             {
                 if (sets[index].Id == resolved)
                 {

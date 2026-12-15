@@ -116,6 +116,10 @@ internal static class Program
 
         Check(SAM.Game.Stats.AchievementSets.Resolve(3, sets) == 3, "known group");
         Check(SAM.Game.Stats.AchievementSets.Resolve(99, sets) == 0 && SAM.Game.Stats.AchievementSets.Resolve(0, sets) == 0, "unknown or no group is the base game");
+        Check(SAM.Game.Stats.AchievementSets.Position(3, sets) == 2 && SAM.Game.Stats.AchievementSets.Position(99, sets) == 0, "position in display order");
+        Check(SAM.Game.Stats.AchievementSets.Position(3, null) == 0 && SAM.Game.Stats.AchievementSets.Resolve(3, null) == 0, "no sets: everything is the base game");
+        var ungrouped = SAM.Game.Stats.AchievementSets.GroupBySet(new[] { "b", "a" }, item => 3, item => item, null, out var noStarts);
+        Check(string.Join(",", ungrouped) == "a,b" && noStarts.Count == 0, "no sets: alphabetical, no headings");
 
         var items = new[] { ("zeta", 0), ("alpha", 3), ("beta", 99), ("mw", 1), ("gamma", 3) };
         var ordered = SAM.Game.Stats.AchievementSets.GroupBySet(items, item => item.Item2, item => item.Item1, sets, out var starts);
