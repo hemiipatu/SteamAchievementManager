@@ -1,5 +1,6 @@
 using System;
 using System.Drawing;
+using System.IO;
 using System.Linq;
 using System.Windows.Forms;
 using SAM.UI;
@@ -19,6 +20,45 @@ namespace SAM.Game
         private PivotBar _Pivot;
         private SearchBox _AchievementSearch;
         private Label _SubtitleLabel;
+        private ModernButton _GroupBySetChip;
+
+        // Grouped under DLC headings only for games that have achievement sets.
+        private bool IsGroupedBySet => this._GroupBySetChip?.Checked == true && this._AchievementSets.Count > 0;
+
+        private static bool LoadGroupBySetSetting()
+        {
+            try
+            {
+                string path = AppPaths.GroupBySetSetting;
+                return File.Exists(path) == true && File.ReadAllText(path).Trim() == "1";
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                return false;
+            }
+        }
+
+        private static void SaveGroupBySetSetting(bool grouped)
+        {
+            try
+            {
+                Directory.CreateDirectory(AppPaths.Data);
+                File.WriteAllText(AppPaths.GroupBySetSetting, grouped ? "1" : "0");
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                // the choice just isn't remembered
+            }
+        }
+
+        // The By DLC chip shows only when the game splits its achievements into sets.
+        private void UpdateGroupBySetChip()
+        {
+            if (this._GroupBySetChip != null)
+            {
+                this._GroupBySetChip.Visible = this._AchievementSets.Count > 0;
+            }
+        }
 
         private static Color AchievementRowColor(int permission) =>
             (permission & 3) == 0 ? Theme.Current.Surface : Theme.Current.ProtectedRow;
@@ -210,6 +250,21 @@ namespace SAM.Game
             chipLocked.Click += (sender, e) => SetFilter(chipLocked);
             chipUnlocked.Click += (sender, e) => SetFilter(chipUnlocked);
 
+            this._GroupBySetChip = new ModernButton
+            {
+                Kind = ButtonKind.Chip,
+                Text = "By DLC",
+                Checked = LoadGroupBySetSetting(),
+                Visible = false,
+                Margin = new Padding(Theme.S(16), 0, 0, 0),
+            };
+            tips.SetToolTip(this._GroupBySetChip, "Group achievements by DLC, base game first, as the Steam library does");
+            this._GroupBySetChip.Click += (sender, e) =>
+            {
+                SaveGroupBySetSetting(this._GroupBySetChip.Checked);
+                this.GetAchievements();
+            };
+
             var lockAll = IconButton(Glyph.Lock, "Lock all");
             var invertAll = IconButton(Glyph.Invert, "Invert");
             var unlockAll = IconButton(Glyph.Unlock, "Unlock all");
@@ -230,7 +285,7 @@ namespace SAM.Game
                 Margin = Padding.Empty,
                 Anchor = AnchorStyles.Left,
             };
-            tools.Controls.AddRange(new Control[] { chipAll, chipLocked, chipUnlocked, lockAll, invertAll, unlockAll });
+            tools.Controls.AddRange(new Control[] { chipAll, chipLocked, chipUnlocked, this._GroupBySetChip, lockAll, invertAll, unlockAll });
 
             this._AchievementSearch = new SearchBox
             {

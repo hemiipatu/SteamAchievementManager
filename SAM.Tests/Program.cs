@@ -69,6 +69,66 @@ internal static class Program
 
         StatsMessageTests();
         Console.WriteLine("Stats message tests passed.");
+
+        AchievementSetTests();
+        Console.WriteLine("Achievement set tests passed.");
+    }
+
+    // Steam achievement sets (DLC groups) as the schema stores them: a "groups" node beside "stats".
+    private static void AchievementSetTests()
+    {
+        var s = new MemoryStream();
+        void Str(string v) { var b = Encoding.UTF8.GetBytes(v); s.Write(b, 0, b.Length); s.WriteByte(0); }
+        void Key(KeyValueType t, string name) { s.WriteByte((byte)t); Str(name); }
+        void Int(string name, int value) { Key(KeyValueType.Int32, name); s.Write(BitConverter.GetBytes(value), 0, 4); }
+        void End() => s.WriteByte((byte)KeyValueType.End);
+        Key(KeyValueType.None, "1938090");
+        Key(KeyValueType.None, "stats"); End();
+        Key(KeyValueType.None, "groups");
+        Key(KeyValueType.None, "3");
+        Key(KeyValueType.None, "name"); Key(KeyValueType.String, "english"); Str("Black Ops 7"); Key(KeyValueType.String, "german"); Str("BO7 (de)"); End();
+        Int("dlcappid", 3606480); Int("order", 1); End();
+        Key(KeyValueType.None, "1");
+        Key(KeyValueType.None, "name"); Key(KeyValueType.String, "english"); Str("MW4 Campaign"); End();
+        Int("dlcappid", 4435490); Int("order", 0); End();
+        Key(KeyValueType.None, "7");
+        Key(KeyValueType.None, "name"); Key(KeyValueType.String, "english"); Str("Retired"); End();
+        Int("order", 2); Key(KeyValueType.String, "archived"); Str("1"); End();
+        Key(KeyValueType.None, "junk"); End(); // not a number: ignored
+        End(); // groups
+        End(); // app
+        End(); // root
+        var kv = new KeyValue();
+        Check(kv.ReadAsBinary(s.ToArray()), "parse set schema");
+
+        string Localize(KeyValue node, string fallback) => node["english"].AsString(fallback);
+        var sets = SAM.Game.Stats.AchievementSets.Parse(kv["1938090"], Localize, "Base game");
+        Check(sets.Count == 4, "base game plus three sets: " + sets.Count);
+        Check(sets[0].IsBaseGame && sets[0].Name == "Base game" && !sets[0].IsDlc, "base game first");
+        Check(sets[1].Id == 1 && sets[2].Id == 3 && sets[3].Id == 7, "sets in Steam's order, not id order");
+        Check(sets[2].Name == "Black Ops 7" && sets[2].DlcAppId == 3606480 && sets[2].IsDlc, "name and DLC app id");
+        Check(sets[3].IsArchived && !sets[3].IsDlc && !sets[2].IsArchived, "archived flag");
+
+        var none = new KeyValue();
+        Check(none.ReadAsBinary(new byte[] { 0, (byte)'1', 0, 0, (byte)'s', (byte)'t', (byte)'a', (byte)'t', (byte)'s', 0, 8, 8, 8 }), "parse plain schema");
+        Check(SAM.Game.Stats.AchievementSets.Parse(none["1"], Localize, "Base game").Count == 0, "no groups node: no sets");
+        Check(SAM.Game.Stats.AchievementSets.Parse(null, Localize, "Base game").Count == 0, "no app node: no sets");
+
+        Check(SAM.Game.Stats.AchievementSets.Resolve(3, sets) == 3, "known group");
+        Check(SAM.Game.Stats.AchievementSets.Resolve(99, sets) == 0 && SAM.Game.Stats.AchievementSets.Resolve(0, sets) == 0, "unknown or no group is the base game");
+
+        var items = new[] { ("zeta", 0), ("alpha", 3), ("beta", 99), ("mw", 1), ("gamma", 3) };
+        var ordered = SAM.Game.Stats.AchievementSets.GroupBySet(items, item => item.Item2, item => item.Item1, sets, out var starts);
+        Check(string.Join(",", ordered.Select(item => item.Item1)) == "beta,zeta,mw,alpha,gamma", "grouped then alphabetical: " + string.Join(",", ordered.Select(item => item.Item1)));
+        Check(starts.Count == 3 && starts[0] == (0, sets[0]) && starts[1] == (2, sets[1]) && starts[2] == (3, sets[2]), "a heading where each non-empty set starts");
+
+        bool Owns(uint app) => app == 4435490;
+        Check(SAM.Game.Stats.AchievementSets.CanUnlock(0, false, sets, Owns), "base game unlocks");
+        Check(SAM.Game.Stats.AchievementSets.CanUnlock(1, false, sets, Owns), "owned DLC unlocks");
+        Check(!SAM.Game.Stats.AchievementSets.CanUnlock(3, false, sets, Owns), "unowned DLC doesn't");
+        Check(!SAM.Game.Stats.AchievementSets.CanUnlock(7, false, sets, Owns), "archived set doesn't");
+        Check(!SAM.Game.Stats.AchievementSets.CanUnlock(0, true, sets, Owns), "archived achievement doesn't");
+        Check(SAM.Game.Stats.AchievementSets.CanUnlock(5, false, new System.Collections.Generic.List<SAM.Game.Stats.AchievementSet>(), Owns), "game without sets unlocks");
     }
 
     private static void GameArtTests()

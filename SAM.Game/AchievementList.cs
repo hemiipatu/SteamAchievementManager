@@ -193,6 +193,19 @@ namespace SAM.Game
 
         public RowCollection Items { get; }
 
+        // Section headings drawn above rows (key: the index of the first row under the heading),
+        // used to group achievements by DLC. They take no row index, so Items, ItemCheck and the
+        // manager's store logic see only achievements.
+        private Dictionary<int, string> _Headers = new();
+
+        public void SetHeaders(IDictionary<int, string> headers)
+        {
+            this._Headers = headers == null ? new Dictionary<int, string>() : new Dictionary<int, string>(headers);
+            this.OnRowsChanged();
+        }
+
+        private bool HasHeader(int index) => index >= 0 && index < this.Items.Count && this._Headers.ContainsKey(index);
+
         private ImageList _Icons;
         private readonly Dictionary<int, Bitmap> _IconCache = new();
 
@@ -313,13 +326,58 @@ namespace SAM.Game
         private static int TopPadding => Theme.S(4);
         private static int IconSize => Theme.S(48);
         private static int RightColumn => Theme.S(200);
+        private static int HeaderHeight => Theme.S(44);
         private int Offset => this._Scroll.Visible ? this._Scroll.Value : 0;
         private int ViewWidth => this.ClientSize.Width - (this._Scroll.Visible ? this._Scroll.Width : 0);
+
+        // Top of each row in content coordinates (before scrolling), headings included.
+        private int[] _Tops = new int[0];
+
+        private int RowTop(int index)
+        {
+            if (index >= 0 && index < this._Tops.Length)
+            {
+                return this._Tops[index];
+            }
+            // Rows added while updating: laid out properly once the update ends.
+            return TopPadding + (index * RowHeight);
+        }
+
+        // The row at a content y, or the one under the nearest heading above it.
+        private int RowAt(int y)
+        {
+            int low = 0, high = this._Tops.Length - 1, found = -1;
+            while (low <= high)
+            {
+                int middle = (low + high) / 2;
+                if (this._Tops[middle] <= y)
+                {
+                    found = middle;
+                    low = middle + 1;
+                }
+                else
+                {
+                    high = middle - 1;
+                }
+            }
+            return found;
+        }
 
         private void RecalculateLayout()
         {
             this._Rows = this.Items.Count;
-            int content = (TopPadding * 2) + (this._Rows * RowHeight);
+            this._Tops = new int[this._Rows];
+            int y = TopPadding;
+            for (int index = 0; index < this._Rows; index++)
+            {
+                if (this._Headers.ContainsKey(index) == true)
+                {
+                    y += HeaderHeight;
+                }
+                this._Tops[index] = y;
+                y += RowHeight;
+            }
+            int content = y + TopPadding;
             int view = this.ClientSize.Height;
             if (content > view && view > 0)
             {
@@ -342,7 +400,7 @@ namespace SAM.Game
 
         private Rectangle RowBounds(int index) => new Rectangle(
             SidePadding,
-            TopPadding + (index * RowHeight) - this.Offset,
+            this.RowTop(index) - this.Offset,
             Math.Max(0, this.ViewWidth - (SidePadding * 2)),
             RowHeight);
 
@@ -352,13 +410,8 @@ namespace SAM.Game
             {
                 return -1;
             }
-            int y = point.Y + this.Offset - TopPadding;
-            if (y < 0)
-            {
-                return -1;
-            }
-            int index = y / RowHeight;
-            return index < this.Items.Count && this.RowBounds(index).Contains(point) ? index : -1;
+            int index = this.RowAt(point.Y + this.Offset);
+            return index >= 0 && index < this.Items.Count && this.RowBounds(index).Contains(point) ? index : -1;
         }
 
         private void InvalidateRow(int index)
@@ -379,9 +432,10 @@ namespace SAM.Game
             }
             var bounds = this.RowBounds(index);
             int value = this._Scroll.Value;
-            if (bounds.Top < 0)
+            int above = this.HasHeader(index) ? HeaderHeight : 0; // keep the row's heading in view
+            if (bounds.Top - above < 0)
             {
-                value += bounds.Top - TopPadding;
+                value += bounds.Top - above - TopPadding;
             }
             else if (bounds.Bottom > this.ClientSize.Height)
             {
@@ -443,12 +497,31 @@ namespace SAM.Game
 
             {
                 var titleFont = Theme.SharedFont(10f, FontStyle.Bold); // shared: not disposed
-                int first = Math.Max(0, (this.Offset + e.ClipRectangle.Top - TopPadding) / RowHeight);
-                int last = Math.Min(this.Items.Count - 1, (this.Offset + e.ClipRectangle.Bottom - TopPadding) / RowHeight);
+                int first = Math.Max(0, this.RowAt(this.Offset + e.ClipRectangle.Top));
+                int last = Math.Min(this.Items.Count - 1, Math.Max(0, this.RowAt(this.Offset + e.ClipRectangle.Bottom)) + 1);
                 for (int index = first; index <= last; index++)
                 {
+                    if (this.HasHeader(index) == true)
+                    {
+                        this.PaintHeader(g, p, index);
+                    }
                     this.PaintRow(g, p, index, titleFont);
                 }
+            }
+        }
+
+        // A set heading above its first row: the set's name and progress, with a line under it.
+        private void PaintHeader(Graphics g, Palette p, int index)
+        {
+            var row = this.RowBounds(index);
+            var area = new Rectangle(row.Left + Theme.S(12), row.Top - HeaderHeight, Math.Max(0, row.Width - Theme.S(24)), HeaderHeight);
+            var font = Theme.SharedFont(10.5f, FontStyle.Bold); // shared: not disposed
+            TextRenderer.DrawText(g, this._Headers[index], font, new Rectangle(area.X, area.Y, area.Width, area.Height - Theme.S(6)), p.Text,
+                TextFormatFlags.Left | TextFormatFlags.Bottom | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis |
+                TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
+            using (var pen = new Pen(p.Border))
+            {
+                g.DrawLine(pen, area.Left, area.Bottom - 1, area.Right, area.Bottom - 1);
             }
         }
 
@@ -462,7 +535,7 @@ namespace SAM.Game
             // Row background: protected tint, animated hover and selection (with the accent pill),
             // rounded like Windows 11 list items, and a divider under plain rows.
             this.Highlight.Paint(g, index, row, this.BackColor, isProtected ? p.ProtectedRow : (Color?)null,
-                index < this.Items.Count - 1, Theme.S(56));
+                index < this.Items.Count - 1 && this.HasHeader(index + 1) == false, Theme.S(56));
             g.SmoothingMode = SmoothingMode.AntiAlias;
 
             // Checkbox.
@@ -528,7 +601,9 @@ namespace SAM.Game
             string time = item.SubItems.Count > 2 ? item.SubItems[2].Text : "";
             if (string.IsNullOrEmpty(time) == true && pending == false && isProtected == false)
             {
-                time = item.Checked ? "Unlocked" : "Locked";
+                // Locked achievements Steam won't unlock: archived, or in DLC this account doesn't own.
+                time = item.Checked ? "Unlocked"
+                    : item.Tag is Stats.AchievementInfo info && info.CanUnlock == false ? "Can't be unlocked" : "Locked";
             }
 
             var flags = TextFormatFlags.Right | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
