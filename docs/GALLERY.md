@@ -76,6 +76,14 @@ for later without starting it.
 
 ![The Schedule tab with a player loaded: five achievements to unlock, long gaps shortened to 10 minutes, the already unlocked ones skipped, and the player's name and Steam ID](images/schedule-preview.png)
 
+### Every schedule, and the queue
+
+The **Schedules** button (clock) in the library lists every schedule for the account. With **One at a time**, a
+schedule started while another runs waits in the queue; here Ashen Orchard runs as the queue's schedule, two games wait
+behind it, Velvet Circuit runs alongside, and the next unlock for each running one is counted down.
+
+![The Schedules window: Ashen Orchard running as the queue's schedule, Rook & Raven and Zephyr Drift queued, Velvet Circuit running alongside, Hollow Bell paused and Signal Garden complete](images/schedules.png)
+
 ---
 
 ## 🌓 Light and Dark

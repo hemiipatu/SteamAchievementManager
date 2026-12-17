@@ -48,6 +48,10 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="..\SAM.UI\*.cs" LinkBase="UI" />
+    <!-- Schedule files and the queue, shared with the game window. -->
+    <Compile Include="..\SAM.Game\ScheduleTiming.cs" Link="Schedules\ScheduleTiming.cs" />
+    <Compile Include="..\SAM.Game\ScheduleQueue.cs" Link="Schedules\ScheduleQueue.cs" />
+    <Compile Include="..\SAM.Game\ScheduleControl.cs" Link="Schedules\ScheduleControl.cs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\SAM.API\SAM.API.csproj" />

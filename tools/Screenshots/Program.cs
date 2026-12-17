@@ -139,6 +139,20 @@ namespace SAM.Screenshots
             // --- A game Steam has no achievements or stats for
             var empty = await OpenGame(DemoData.NoStatsGame, new Point(120, 100));
             Save(WindowCapture.Capture(empty), @"gallery\no-achievements.png");
+
+            // --- The Schedules window, over a few made-up schedules in every state
+            DemoSchedules.Write();
+            picker.ShowSchedules();
+            var schedules = Application.OpenForms.OfType<SchedulesWindow>().Single();
+            schedules.Location = new Point(60, 60);
+            // The first queued game selected, so the queue's buttons are lit.
+            var list = Field<ModernGrid>(schedules, "_List");
+            list.ClearSelection();
+            list.Rows[1].Selected = true;
+            list.CurrentCell = list.Rows[1].Cells[1];
+            list.Focus();
+            await Settle();
+            Save(WindowCapture.Capture(schedules), "schedules.png");
         }
 
         private static async Task<Manager> OpenGame(uint id, Point location)

@@ -66,6 +66,12 @@ namespace SAM.Game
         private SchedulePanel _SchedulePanel;
         private bool _AutoResumeChecked;
 
+        // Tells the Schedules window (and other game windows) that this game's window is open, so
+        // they send it commands instead of changing its schedule file.
+        private System.Threading.EventWaitHandle _WindowSignal;
+        private System.Threading.EventWaitHandle _ShowSignal; // set by a second SAM.Game.exe for this game
+        private System.Windows.Forms.Timer _CommandTimer;
+
         //private API.Callback<APITypes.UserStatsStored> UserStatsStoredCallback;
 
         public Manager(long gameId, API.Client client)
@@ -129,6 +135,28 @@ namespace SAM.Game
             this._UserStatsStoredCallback.OnRun += this.OnUserStatsStored;
 
             this.FormClosing += this.OnManagerClosing;
+
+            ulong accountId = this._SteamClient.SteamUser.GetSteamId();
+            this._WindowSignal = new System.Threading.EventWaitHandle(
+                false, System.Threading.EventResetMode.ManualReset, ScheduleFiles.WindowSignalName(accountId, this._GameId));
+            this._ShowSignal = new System.Threading.EventWaitHandle(
+                false, System.Threading.EventResetMode.AutoReset, GameInstance.ShowSignalName(this._GameId));
+            this._CommandTimer = new(this.components) { Interval = 1000 };
+            this._CommandTimer.Tick += (sender, e) =>
+            {
+                if (this._ShowSignal.WaitOne(0) == true)
+                {
+                    this.BringForward();
+                }
+                this.CheckScheduleCommand(accountId);
+            };
+            this._CommandTimer.Start();
+            this.FormClosed += (sender, e) =>
+            {
+                this._CommandTimer.Stop();
+                this._WindowSignal.Dispose();
+                this._ShowSignal.Dispose();
+            };
 
             //this.UserStatsStoredCallback = new API.Callback(1102, new API.Callback.CallbackFunction(this.OnUserStatsStored));
 
@@ -624,6 +652,36 @@ namespace SAM.Game
             {
                 this.ShowScheduleTab();
             }
+        }
+
+        private void BringForward()
+        {
+            if (this.WindowState == FormWindowState.Minimized)
+            {
+                this.WindowState = FormWindowState.Normal;
+            }
+            this.Activate();
+        }
+
+        // Runs a request from the Schedules window, once the achievements have loaded (the
+        // schedule needs them). The schedule opens in its tab first if it isn't open yet.
+        private void CheckScheduleCommand(ulong accountId)
+        {
+            if (this._AchievementDefinitions.Count == 0 || this._StoreButton.Enabled == false)
+            {
+                return; // not loaded yet (or nothing to schedule); the command waits
+            }
+
+            string command = ScheduleControl.TakeCommand(accountId, this._GameId);
+            if (command == null)
+            {
+                return;
+            }
+            if (this._SchedulePanel == null && this.CreateSchedulePanel() != null)
+            {
+                return; // open in another SAM window, or the file is unusable
+            }
+            this._SchedulePanel.RunCommand(command);
         }
 
         // Reflect a scheduled unlock in the achievement list without asking Steam again. An item
