@@ -90,6 +90,8 @@ namespace SAM.Picker
         private static readonly TimeSpan LogoRetryAfter = TimeSpan.FromMinutes(1);
         private readonly Dictionary<string, DateTime> _LogoRetryAt = new(StringComparer.OrdinalIgnoreCase);
 
+        private SchedulesWindow _SchedulesWindow;
+
         // Hides games with every achievement unlocked (remembered between runs).
         private bool _HideCompleted;
 
@@ -383,6 +385,28 @@ namespace SAM.Picker
             }
         }
 
+        // Opens the Schedules window, or brings it forward when it is already open.
+        internal void ShowSchedules()
+        {
+            if (this._SchedulesWindow == null || this._SchedulesWindow.IsDisposed == true)
+            {
+                this._SchedulesWindow = new SchedulesWindow(
+                    this._SteamClient.SteamUser.GetSteamId(),
+                    id => id > 0 && id <= uint.MaxValue && this._Games.TryGetValue((uint)id, out var game) ? game.Name : null)
+                {
+                    Icon = this.Icon,
+                    Location = new Point(this.Left + Theme.S(40), this.Top + Theme.S(40)),
+                };
+                this._SchedulesWindow.Show();
+                return;
+            }
+            if (this._SchedulesWindow.WindowState == FormWindowState.Minimized)
+            {
+                this._SchedulesWindow.WindowState = FormWindowState.Normal;
+            }
+            this._SchedulesWindow.Activate();
+        }
+
         private void ResumeSchedules()
         {
             try
@@ -394,6 +418,17 @@ namespace SAM.Picker
                 }
 
                 ulong accountId = this._SteamClient.SteamUser.GetSteamId();
+
+                // A queued schedule whose turn came while SAM was closed starts now.
+                try
+                {
+                    SAM.Game.ScheduleControl.KeepQueueMoving(accountId);
+                }
+                catch (Exception e) when (e is TimeoutException || SAM.Game.ScheduleFiles.IsFileProblem(e))
+                {
+                    // It starts the next time the queue is checked.
+                }
+
                 string prefix = accountId.ToString(CultureInfo.InvariantCulture) + "_";
                 foreach (var path in Directory.GetFiles(directory, prefix + "*.xml"))
                 {
@@ -405,10 +440,8 @@ namespace SAM.Picker
                         continue;
                     }
 
-                    // Same name as SAM.Game's SchedulePanel.GetMutexName: held while a schedule is open.
-                    if (Mutex.TryOpenExisting(_($"Local\\SAM_Schedule_{accountId}_{gameId}"), out var mutex) == true)
+                    if (SAM.Game.ScheduleControl.IsScheduleOpen(accountId, gameId) == true)
                     {
-                        mutex.Dispose();
                         continue;
                     }
 

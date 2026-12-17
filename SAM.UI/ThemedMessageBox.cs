@@ -44,6 +44,18 @@ namespace SAM.UI
             }
         }
 
+        // A box with its own button labels, first one the default; Esc and the close box give
+        // cancel (DialogResult.None disables them).
+        public static DialogResult Show(IWin32Window owner, string text, string caption,
+            (string Text, DialogResult Result)[] choices, DialogResult cancel, MessageBoxIcon icon)
+        {
+            Theme.Initialize();
+            using (var dialog = new Dialog(text ?? "", caption ?? "", choices, cancel, icon, owner != null))
+            {
+                return owner != null ? dialog.ShowDialog(owner) : dialog.ShowDialog();
+            }
+        }
+
         private enum Kind { None, Error, Warning, Information, Question }
 
         // MessageBoxIcon has aliases with the same values (Hand = Stop = Error, and so on).
@@ -86,11 +98,17 @@ namespace SAM.UI
             private readonly Panel _Icon = new();
 
             public Dialog(string text, string caption, MessageBoxButtons buttons, MessageBoxIcon icon, bool hasOwner)
+                : this(text, caption, ButtonsOf(buttons), CancelOf(buttons), icon, hasOwner)
+            {
+            }
+
+            public Dialog(string text, string caption, (string Text, DialogResult Result)[] choices, DialogResult cancel,
+                MessageBoxIcon icon, bool hasOwner)
             {
                 this._Text = text;
                 this._Caption = caption;
                 this._Kind = KindOf(icon);
-                this._Cancel = CancelOf(buttons);
+                this._Cancel = cancel;
 
                 // The caption is shown as the heading, so the title bar only needs it when the box
                 // has its own taskbar entry.
@@ -129,7 +147,6 @@ namespace SAM.UI
                     UseMnemonic = false,
                 };
 
-                var choices = ButtonsOf(buttons);
                 var made = new List<ModernButton>();
                 for (int i = 0; i < choices.Length; i++)
                 {

@@ -72,6 +72,9 @@ internal static class Program
 
         ScheduleSourceTests();
         Console.WriteLine("Schedule source tests passed.");
+
+        QueueTests();
+        Console.WriteLine("Queue tests passed.");
     }
 
     private static void GameArtTests()
@@ -287,6 +290,69 @@ internal static class Program
         Check(!xml.Contains("<SourceName"), "no source name element when there is none");
         Check(RoundTrip(new AchievementSchedule { Items = items }, out _).SourceName == null, "file without a source name loads without one");
         Check(namedXml.Contains("<SourceName>Rabscuttle</SourceName>"), "source name saved");
+    }
+
+    private static void QueueTests()
+    {
+        StartChoice Never() => throw new InvalidOperationException("asked when it shouldn't");
+
+        // One at a time: the first start runs as the queue's schedule, later ones wait in order.
+        var q = new ScheduleQueueState();
+        Check(q.Mode == QueueMode.OneAtATime, "one at a time by default");
+        Check(q.DecideStart(10, queueHeld: false, Never) == StartDecision.RunInQueue && q.Running == 10, "free queue runs it");
+        Check(q.DecideStart(20, queueHeld: true, Never) == StartDecision.Queued && q.PositionOf(20) == 1, "held queue queues it");
+        Check(q.DecideStart(30, queueHeld: true, Never) == StartDecision.Queued && q.PositionOf(30) == 2, "queued in order");
+        Check(q.DecideStart(20, queueHeld: true, Never) == StartDecision.Queued && q.Queued.Count == 2, "starting a queued one keeps its place");
+        Check(q.DecideStart(10, queueHeld: true, Never) == StartDecision.RunInQueue && q.Running == 10, "resuming the queue's own schedule");
+
+        // Held while its schedule has work left: nothing moves on.
+        Check(q.Advance(queueHeld: true, _ => true) == 0 && q.Running == 10, "held queue doesn't move");
+        // Done: the first queued that can still run takes over; ones that can't are dropped.
+        Check(q.Advance(queueHeld: false, game => game != 20) == 30 && q.Running == 30 && q.Queued.Count == 0, "advance skips what can't run");
+        Check(q.Advance(queueHeld: false, _ => true) == 0 && q.Running == 0, "empty queue stops");
+
+        // Run now puts the queue's schedule back at the front, where it left off.
+        q = new ScheduleQueueState { Running = 1, Queued = new() { 2, 3, 4 } };
+        Check(q.RunNow(3, queueHeld: true) == 1 && q.Running == 3 && q.Queued.SequenceEqual(new long[] { 1, 2, 4 }), "run now swaps with the queue's schedule");
+        Check(q.RunNow(2, queueHeld: false) == 0 && q.Running == 2 && q.Queued.SequenceEqual(new long[] { 1, 4 }), "run now on a free queue pauses nothing");
+
+        // Reordering stays inside the queue.
+        q = new ScheduleQueueState { Queued = new() { 5, 6, 7 } };
+        Check(q.MoveUp(6) && q.Queued.SequenceEqual(new long[] { 6, 5, 7 }), "move up");
+        Check(!q.MoveUp(6) && !q.MoveDown(7) && !q.MoveUp(99), "ends and strangers don't move");
+        Check(q.MoveDown(6) && q.Queued.SequenceEqual(new long[] { 5, 6, 7 }), "move down");
+
+        // Forgetting: deleted, completed, or paused while queued.
+        q = new ScheduleQueueState { Running = 5, Queued = new() { 6, 7 } };
+        q.Forget(6);
+        q.Forget(5);
+        Check(q.Running == 0 && q.Queued.SequenceEqual(new long[] { 7 }), "forget");
+
+        // Several at once: always alongside, and the queue isn't touched.
+        q = new ScheduleQueueState { Mode = QueueMode.Several, Running = 1, Queued = new() { 2 } };
+        Check(q.DecideStart(2, queueHeld: true, Never) == StartDecision.RunAlongside && q.Queued.Count == 0 && q.Running == 1, "several runs alongside");
+        q = new ScheduleQueueState { Queued = new() { 2, 3 } };
+        Check(q.TakeQueued().SequenceEqual(new long[] { 2, 3 }) && q.Queued.Count == 0, "switching to several empties the queue");
+
+        // Ask each time: only asked when the queue is held by another schedule.
+        q = new ScheduleQueueState { Mode = QueueMode.Ask, Running = 1 };
+        Check(!q.WouldAsk(1, queueHeld: true) && !q.WouldAsk(2, queueHeld: false) && q.WouldAsk(2, queueHeld: true), "when to ask");
+        Check(q.DecideStart(2, queueHeld: true, () => StartChoice.Queue) == StartDecision.Queued && q.PositionOf(2) == 1, "ask: queue it");
+        Check(q.DecideStart(3, queueHeld: true, () => StartChoice.RunAlongside) == StartDecision.RunAlongside && q.PositionOf(3) == 0, "ask: alongside");
+        Check(q.DecideStart(4, queueHeld: true, () => StartChoice.Cancel) == StartDecision.Cancelled && q.PositionOf(4) == 0, "ask: cancel");
+
+        // Saved and loaded; a hand-edited file is tidied.
+        var serializer = new XmlSerializer(typeof(ScheduleQueueState));
+        using var writer = new StringWriter();
+        serializer.Serialize(writer, new ScheduleQueueState { Mode = QueueMode.Ask, Running = 9, Queued = new() { 8, 7 } });
+        var loaded = (ScheduleQueueState)serializer.Deserialize(new StringReader(writer.ToString()));
+        Check(loaded.Mode == QueueMode.Ask && loaded.Running == 9 && loaded.Queued.SequenceEqual(new long[] { 8, 7 }), "queue round trip");
+        var messy = new ScheduleQueueState { Running = 3, Queued = new() { 3, 4, 4, 0, -1, 5 }, Mode = (QueueMode)42 };
+        messy.Normalize();
+        Check(messy.Queued.SequenceEqual(new long[] { 4, 5 }) && messy.Mode == QueueMode.OneAtATime, "normalize");
+        var empty = (ScheduleQueueState)serializer.Deserialize(new StringReader("<ScheduleQueueState />"));
+        empty.Normalize();
+        Check(empty.Mode == QueueMode.OneAtATime && empty.Running == 0 && empty.Queued.Count == 0, "empty file is the default queue");
     }
 
     private static void ScheduleSourceTests()

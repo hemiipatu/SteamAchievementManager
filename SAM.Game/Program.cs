@@ -49,6 +49,14 @@ namespace SAM.Game
                 return;
             }
 
+            // One window per game: opening a game that is already open brings its window forward.
+            using var instance = new System.Threading.Mutex(true, GameInstance.MutexName(appId), out bool firstInstance);
+            if (firstInstance == false)
+            {
+                GameInstance.ShowExisting(appId);
+                return;
+            }
+
             if (API.Steam.GetInstallPath() == Application.StartupPath)
             {
                 SAM.UI.ThemedMessageBox.Show(
