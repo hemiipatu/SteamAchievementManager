@@ -781,6 +781,7 @@ namespace SAM.Game
 
                     if (textSearch != null &&
                         (info.Name ?? "").IndexOf(textSearch, StringComparison.OrdinalIgnoreCase) < 0 &&
+                        (info.Id ?? "").IndexOf(textSearch, StringComparison.OrdinalIgnoreCase) < 0 &&
                         (info.Description ?? "").IndexOf(textSearch, StringComparison.OrdinalIgnoreCase) < 0)
                     {
                         continue;

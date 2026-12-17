@@ -163,6 +163,7 @@ namespace SAM.Screenshots
         // Another made-up player, whose unlock times the Schedule tab copies: they have every
         // achievement, unlocked a few hours apart over a week in August.
         public const ulong SourcePlayer = SteamId + 1;
+        public const string SourcePlayerName = "Moth Lantern";
 
         public static string SourceProfileUrl => "https://steamcommunity.com/profiles/" + SourcePlayer.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
