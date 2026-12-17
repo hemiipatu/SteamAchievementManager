@@ -21,16 +21,16 @@ icons are generated. See [Screenshots](../README.md#screenshots) to retake them.
 
 `SAM.Picker.exe` lists the games your Steam account owns. Each card shows how much of the game you've completed, as
 far as SAM or the Steam library has seen it. Games Steam has no art for get a tile with their initial, and games without
-achievements say so.
+achievements say so (**Hide no achievements**, on until you switch it off, leaves them out; it's off here).
 
 ![The library: game logos with completion badges, letter tiles for games without art, and No achievements on two games](images/games-list.png)
 
-### Sorted by completion, finished games hidden
+### Sorted by completion, finished games and games without achievements hidden
 
 **Sort** orders the library by name or by completion. **Hide completed** leaves out the games with every achievement
-unlocked, and the count under **Library** says how many are hidden.
+unlocked, **Hide no achievements** the games without any, and the count under **Library** says how many are hidden.
 
-![The library sorted by completion with Hide completed on: 16 of 22 games shown, 4 completed hidden, and the Sort menu open](images/gallery/sort-and-hide.png)
+![The library sorted by completion with Hide completed and Hide no achievements on: 14 of 22 games shown, 4 completed and 2 without achievements hidden, and the Sort menu open](images/gallery/sort-and-hide.png)
 
 ---
 
@@ -71,8 +71,10 @@ Steam Hunters profile URL and choose **Load player**.
 
 SAM lists the achievements it will unlock, in the order and at the pace that player unlocked them, and the ones it
 skips (here, the ones already unlocked). Long gaps are shortened to a break, with the original wait in brackets.
+The line under it names the player and their Steam ID. **Start / resume** runs the schedule; **Save paused** keeps it
+for later without starting it.
 
-![The Schedule tab with a player loaded: five achievements to unlock, long gaps shortened to 10 minutes, and the already unlocked ones skipped](images/schedule-preview.png)
+![The Schedule tab with a player loaded: five achievements to unlock, long gaps shortened to 10 minutes, the already unlocked ones skipped, and the player's name and Steam ID](images/schedule-preview.png)
 
 ---
 

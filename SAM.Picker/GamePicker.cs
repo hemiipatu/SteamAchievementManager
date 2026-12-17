@@ -93,6 +93,9 @@ namespace SAM.Picker
         // Hides games with every achievement unlocked (remembered between runs).
         private bool _HideCompleted;
 
+        // Hides games Steam lists with no achievements at all (on until switched off).
+        private bool _HideNoAchievements;
+
         private string _CurrentLanguage;
         private readonly System.Windows.Forms.Timer _SearchTimer;
 
@@ -146,6 +149,7 @@ namespace SAM.Picker
 
             this._Sort = LoadSortSetting();
             this._HideCompleted = LoadHideCompletedSetting();
+            this._HideNoAchievements = LoadHideNoAchievementsSetting();
             this.LoadProgress();
             this.Activated += (sender, e) =>
             {
@@ -194,8 +198,27 @@ namespace SAM.Picker
             }
         }
 
+        public bool HideNoAchievements
+        {
+            get => this._HideNoAchievements;
+            set
+            {
+                if (this._HideNoAchievements == value)
+                {
+                    return;
+                }
+                this._HideNoAchievements = value;
+                SaveHideNoAchievementsSetting(value);
+                this.RefreshKeepingSelection(resort: false);
+            }
+        }
+
         // A game counts as completed when its known progress has every achievement unlocked.
         private static bool IsCompleted(GameInfo game) => game.Progress?.IsComplete == true;
+
+        // A game has no achievements when its known progress has none at all; games whose
+        // progress isn't known yet stay visible.
+        private static bool HasNoAchievements(GameInfo game) => game.Progress is { Total: 0 };
 
         // Re-sorts or re-filters without the view jumping to the top: the selected game stays
         // selected and at the same height on screen, and the other cards rearrange around it.
@@ -272,9 +295,9 @@ namespace SAM.Picker
                 game.Progress = this._Progress.TryGetValue(game.Id, out var progress) ? progress : null;
             }
 
-            if (this._HideCompleted == true)
+            if (this._HideCompleted == true || this._HideNoAchievements == true)
             {
-                // A game may just have been completed (or no longer is): filter again.
+                // A game may just have been completed, or found to have no achievements: filter again.
                 this.RefreshKeepingSelection(resort: false);
                 return;
             }
@@ -326,6 +349,33 @@ namespace SAM.Picker
             {
                 Directory.CreateDirectory(AppPaths.Data);
                 File.WriteAllText(AppPaths.HideCompletedSetting, hide ? "1" : "0");
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                // the choice just isn't remembered
+            }
+        }
+
+        // On unless switched off: only a saved "0" shows games without achievements.
+        private static bool LoadHideNoAchievementsSetting()
+        {
+            try
+            {
+                string path = AppPaths.HideNoAchievementsSetting;
+                return File.Exists(path) == false || File.ReadAllText(path).Trim() != "0";
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                return true;
+            }
+        }
+
+        private static void SaveHideNoAchievementsSetting(bool hide)
+        {
+            try
+            {
+                Directory.CreateDirectory(AppPaths.Data);
+                File.WriteAllText(AppPaths.HideNoAchievementsSetting, hide ? "1" : "0");
             }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
             {
@@ -634,9 +684,11 @@ namespace SAM.Picker
             }
 
             // Progress is kept up to date for every game (see OnProgressChanged) whether or not
-            // the list was re-sorted, so the completed filter can rely on it.
+            // the list was re-sorted, so the completed and no-achievements filters can rely on it.
             bool hideCompleted = this._HideCompleted;
+            bool hideNoAchievements = this._HideNoAchievements;
             int completedHidden = 0;
+            int noAchievementsHidden = 0;
 
             this._FilteredGames.Clear();
             foreach (var info in this._SortedGames)
@@ -667,6 +719,12 @@ namespace SAM.Picker
                     continue;
                 }
 
+                if (hideNoAchievements == true && HasNoAchievements(info) == true)
+                {
+                    noAchievementsHidden++;
+                    continue;
+                }
+
                 info.FilteredIndex = this._FilteredGames.Count;
                 this._FilteredGames.Add(info);
             }
@@ -675,9 +733,18 @@ namespace SAM.Picker
             string status = this._FilteredGames.Count == this._Games.Count
                 ? $"{this._Games.Count:N0} games"
                 : $"{this._FilteredGames.Count:N0} of {this._Games.Count:N0} games";
+            var hidden = new List<string>();
             if (completedHidden > 0)
             {
-                status += $" ({completedHidden:N0} completed hidden)";
+                hidden.Add($"{completedHidden:N0} completed");
+            }
+            if (noAchievementsHidden > 0)
+            {
+                hidden.Add($"{noAchievementsHidden:N0} without achievements");
+            }
+            if (hidden.Count > 0)
+            {
+                status += $" ({string.Join(", ", hidden)} hidden)";
             }
             this._PickerStatusLabel.Text = status;
 

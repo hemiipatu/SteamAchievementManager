@@ -286,6 +286,17 @@ namespace SAM.Picker
             tips.SetToolTip(hideCompletedChip, "Hide games with every achievement unlocked");
             chips.Controls.Add(hideCompletedChip);
 
+            var hideNoAchievementsChip = new ModernButton
+            {
+                Text = "Hide no achievements",
+                Kind = ButtonKind.Chip,
+                Checked = this.HideNoAchievements,
+                Anchor = AnchorStyles.Left,
+            };
+            hideNoAchievementsChip.Click += (sender, e) => this.HideNoAchievements = hideNoAchievementsChip.Checked;
+            tips.SetToolTip(hideNoAchievementsChip, "Hide games Steam lists without any achievements");
+            chips.Controls.Add(hideNoAchievementsChip);
+
             // --- Search (right of the chips)
             int searchWidth = Theme.S(340);
             this._SearchBox = new SearchBox
