@@ -86,7 +86,7 @@ For detailed installation, verification, updating and uninstallation steps, see 
 Scheduling unlocks a game's achievements at the same pace as another player.
 
 1. Open a game and select the **Schedule** tab, beside **Achievements** and **Statistics**. It opens once the game's achievements have loaded and there are no uncommitted changes.
-2. Enter a Steam Community or Steam Hunters profile URL (`/id/...` or `/profiles/...`) and choose **Load player**. Check the player's name and Steam ID shown under the list; Steam Hunters vanity URLs are resolved as Steam Community vanity URLs. No Steam Web API key is needed, but Steam must be able to retrieve the player's achievements. To find a player, choose **Find players**: it opens the Steam Hunters list of players who completed the game in your browser.
+2. Enter a Steam Community or Steam Hunters profile URL (`/id/...` or `/profiles/...`) and choose **Load player** (or press **Enter**). Check the player's name and Steam ID shown under the list; Steam Hunters vanity URLs are resolved as Steam Community vanity URLs. No Steam Web API key is needed, but Steam must be able to retrieve the player's achievements. To find a player, choose **Find players**: it opens the Steam Hunters list of players who completed the game in your browser.
 3. Review the scheduled and skipped achievements, then choose **Start / resume**, or **Save paused** to keep it without starting it (it doesn't resume by itself until you choose **Start / resume**). **Pause** stops it and **Delete schedule** removes it. Under the status line, a bar shows how many of the schedule's achievements are unlocked. To follow another player instead, choose **New schedule**: the saved schedule stays (in its place in the queue too) until you start or save the new one, and **Cancel** goes back to it. If another schedule is already running, a new one waits in the queue by default (see [Queue or run several at once](#queue-or-run-several-at-once)).
 
 ![The Schedule tab with a player loaded: five achievements to unlock at that player's pace, long gaps shortened to a 10-minute break, the already unlocked ones skipped, and the player's name and Steam ID](docs/images/schedule-preview.png)
@@ -117,7 +117,7 @@ player it follows, its state, how far it has got and when the next achievement u
 ![The Schedules window: Ashen Orchard running as the queue's schedule, two games queued behind it, one running alongside, one paused and one complete](docs/images/schedules.png)
 
 - **Start / resume**, **Pause** and **Delete** work on the selected schedule, as in its game's **Schedule** tab. A schedule whose game window is open is changed there; otherwise SAM changes its file and opens the game window when it should run.
-- **Open game** opens (or brings forward) the game's window. Double-clicking a row does the same.
+- **Open game** opens (or brings forward) the game's window. Double-clicking a row, or pressing **Enter** on it, does the same.
 - **Next unlock** is worked out from the progress saved every 30 seconds, so it can be up to half a minute out.
 
 #### Queue or run several at once
