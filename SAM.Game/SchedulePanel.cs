@@ -419,7 +419,7 @@ namespace SAM.Game
         private void ValidateSchedule()
         {
             var eligibleIds = new HashSet<string>(
-                this._Definitions.Where(def => (def.Permission & 3) == 0).Select(def => def.Id),
+                this._Definitions.Where(def => (def.Permission & 3) == 0 && def.CanUnlock).Select(def => def.Id),
                 StringComparer.Ordinal);
             if (this._Schedule == null || this._Schedule.GameId != this._GameId ||
                 this._Schedule.AccountId != this._AccountId || this._Schedule.Items == null ||
@@ -546,6 +546,7 @@ namespace SAM.Game
             int noTime = 0;
             int protectedCount = 0;
             int alreadyUnlocked = 0;
+            int unavailable = 0;
             this._Excluded.Clear();
             foreach (var def in this._Definitions.Where(def => !string.IsNullOrEmpty(def.Id)))
             {
@@ -561,6 +562,7 @@ namespace SAM.Game
                 if (!unlocked) continue;
                 if (ownUnlocked) { alreadyUnlocked++; this._Excluded.Add((def.Id, $"Already unlocked: {def.Name ?? def.Id}")); continue; }
                 if ((def.Permission & 3) != 0) { protectedCount++; this._Excluded.Add((def.Id, $"Protected: {def.Name ?? def.Id}")); continue; }
+                if (!def.CanUnlock) { unavailable++; this._Excluded.Add((def.Id, $"DLC not owned or archived: {def.Name ?? def.Id}")); continue; }
                 if (time == 0) { noTime++; this._Excluded.Add((def.Id, $"Missing unlock time: {def.Name ?? def.Id}")); continue; }
                 items.Add(new ScheduledAchievement { Id = def.Id, Name = def.Name ?? def.Id, SourceTime = time });
             }
@@ -575,7 +577,8 @@ namespace SAM.Game
                 this.ClampBreak();
                 this.ApplySettingsTo(this._Schedule);
             }
-            this._Status.Text = $"Source Steam ID {source}. Eligible: {items.Count}; already unlocked: {alreadyUnlocked}; missing time: {noTime}; protected: {protectedCount}.";
+            this._Status.Text = $"Source Steam ID {source}. Eligible: {items.Count}; already unlocked: {alreadyUnlocked}; missing time: {noTime}; protected: {protectedCount}" +
+                (unavailable > 0 ? $"; DLC not owned or archived: {unavailable}." : ".");
             this.RefreshList();
             this.UpdateButtons();
         }
