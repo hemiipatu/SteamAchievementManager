@@ -192,6 +192,57 @@ namespace SAM.Picker
             this._SubtitleLabel.ForeColor = Theme.Current.TextMuted;
         }
 
+        private LinkLabel _UpdateLink;
+
+        // Asks UpdateCheck (once a day at most, off the UI thread) and shows the link if a newer
+        // release is out.
+        private async void ShowUpdateIfAny()
+        {
+            Version newer = await UpdateCheck.FindNewerAsync();
+            if (newer == null || this.IsDisposed == true || this._UpdateLink == null)
+            {
+                return;
+            }
+            string version = $"Version {newer.ToString(3)} is available";
+            const string off = "Don't check again";
+            this._UpdateLink.Text = version + "  ·  " + off;
+            this._UpdateLink.Links.Clear();
+            this._UpdateLink.Links.Add(0, version.Length, UpdateRelease.ReleasePage(newer));
+            this._UpdateLink.Links.Add(this._UpdateLink.Text.Length - off.Length, off.Length, null);
+            this.ColorUpdateLink();
+            this._UpdateLink.Visible = true;
+        }
+
+        private void ColorUpdateLink()
+        {
+            if (this._UpdateLink != null)
+            {
+                this._UpdateLink.LinkColor = Theme.Current.Accent;
+                this._UpdateLink.ActiveLinkColor = Theme.Current.Accent;
+                this._UpdateLink.ForeColor = Theme.Current.TextMuted;
+            }
+        }
+
+        private void OnUpdateLinkClicked(object sender, LinkLabelLinkClickedEventArgs e)
+        {
+            if (e.Link.LinkData is string url)
+            {
+                try
+                {
+                    using (System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true }))
+                    {
+                    }
+                }
+                catch (Exception ex) when (ex is System.ComponentModel.Win32Exception || ex is InvalidOperationException)
+                {
+                    this.ShowHeaderMessage("Couldn't open the browser: " + url);
+                }
+                return;
+            }
+            UpdateCheck.TurnOff();
+            this._UpdateLink.Visible = false;
+        }
+
         // Shows a message in red under the title for a few seconds.
         private void ShowHeaderMessage(string message)
         {
@@ -249,6 +300,18 @@ namespace SAM.Picker
             titleStack.Controls.Add(title);
             titleStack.Controls.Add(this._SubtitleLabel);
 
+            // A newer release on GitHub (see UpdateCheck): hidden until there is one.
+            this._UpdateLink = new LinkLabel
+            {
+                AutoSize = true,
+                Visible = false,
+                Tag = "muted",
+                LinkBehavior = LinkBehavior.HoverUnderline,
+                Margin = new Padding(0, Theme.S(2), 0, 0),
+            };
+            this._UpdateLink.LinkClicked += this.OnUpdateLinkClicked;
+            titleStack.Controls.Add(this._UpdateLink);
+
             this._MessageTimer = new System.Windows.Forms.Timer(this.components) { Interval = 4000 };
             this._MessageTimer.Tick += (sender, e) =>
             {
@@ -259,7 +322,11 @@ namespace SAM.Picker
             this._PickerStatusLabel.TextChanged += (sender, e) => this.UpdateSubtitle();
             this._DownloadStatusLabel.TextChanged += (sender, e) => this.UpdateSubtitle();
             this._DownloadStatusLabel.AvailableChanged += (sender, e) => this.UpdateSubtitle();
-            Theme.Changed += (sender, e) => this.UpdateSubtitle();
+            Theme.Changed += (sender, e) =>
+            {
+                this.UpdateSubtitle();
+                this.ColorUpdateLink();
+            };
 
             // --- Filter chips (left of the toolbar row)
             var chips = new FlowLayoutPanel
@@ -305,7 +372,7 @@ namespace SAM.Picker
                 Font = Theme.MakeFont(10f),
                 Anchor = AnchorStyles.Right,
                 Margin = new Padding(Theme.S(16), 0, Theme.S(8), 0),
-                Placeholder = "Search your games",
+                Placeholder = "Search by name or app ID",
             };
             this._SearchBox.TextChanged += (sender, e) =>
             {
@@ -321,7 +388,7 @@ namespace SAM.Picker
                         e.SuppressKeyPress = true;
                         break;
                     case Keys.Enter:
-                        this.OnActivateGame(this, EventArgs.Empty);
+                        this.OnSearchEnter();
                         e.SuppressKeyPress = true;
                         break;
                     case Keys.Escape:

@@ -162,6 +162,7 @@ namespace SAM.Picker
             };
 
             this.InitializeModernUI();
+            this.ShowUpdateIfAny();
 
             this.AddGames();
             this.ResumeSchedules();
@@ -723,10 +724,23 @@ namespace SAM.Picker
             int completedHidden = 0;
             int noAchievementsHidden = 0;
 
+            // A search of digits is also an app ID: that game is shown even when a chip or a
+            // hide option would hide it, and Enter opens it.
+            uint? searchId = SearchedAppId(nameSearch);
+            GameInfo exactMatch = null;
+
             this._FilteredGames.Clear();
             foreach (var info in this._SortedGames)
             {
                 info.FilteredIndex = -1;
+                if (searchId == info.Id)
+                {
+                    exactMatch = info;
+                    info.FilteredIndex = this._FilteredGames.Count;
+                    this._FilteredGames.Add(info);
+                    continue;
+                }
+
                 if (nameSearch != null &&
                     info.Name.IndexOf(nameSearch, StringComparison.OrdinalIgnoreCase) < 0)
                 {
@@ -779,12 +793,45 @@ namespace SAM.Picker
             {
                 status += $" ({string.Join(", ", hidden)} hidden)";
             }
+            if (searchId.HasValue == true && exactMatch == null)
+            {
+                status += $"  ·  Press Enter to open app {searchId.Value}";
+            }
             this._PickerStatusLabel.Text = status;
 
-            if (this._FilteredGames.Count > 0)
+            if (exactMatch != null)
+            {
+                this._GameGrid.SelectedIndex = exactMatch.FilteredIndex;
+            }
+            else if (this._FilteredGames.Count > 0)
             {
                 this._GameGrid.SelectedIndex = 0;
             }
+        }
+
+        // The app ID a search stands for: digits only, not 0.
+        internal static uint? SearchedAppId(string search) =>
+            search != null &&
+            uint.TryParse(search, NumberStyles.None, CultureInfo.InvariantCulture, out uint id) == true &&
+            id > 0
+                ? id
+                : null;
+
+        // Enter in the search box: the selected game, or an app ID that isn't in the list,
+        // which opens it the way Add game does.
+        private void OnSearchEnter()
+        {
+            uint? id = SearchedAppId(this._SearchBox.Text.Trim());
+            if (id.HasValue == true && this._Games.ContainsKey(id.Value) == false)
+            {
+                string error = this.TryAddGame(id.Value.ToString(CultureInfo.InvariantCulture));
+                if (error != null)
+                {
+                    this.ShowHeaderMessage(error);
+                }
+                return;
+            }
+            this.OnActivateGame(this, EventArgs.Empty);
         }
 
         // Queue logos for the cards in (and just around) the view.

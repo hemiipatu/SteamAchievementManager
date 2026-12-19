@@ -25,6 +25,9 @@ namespace SAM.Game.Stats
     internal abstract class StatInfo
     {
         public abstract bool IsModified { get; }
+
+        // Puts the value back to the one read from Steam.
+        public abstract void Revert();
         public string Id { get; set; }
         public string DisplayName { get; set; }
         public abstract object Value { get; set; }

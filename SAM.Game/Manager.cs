@@ -623,9 +623,7 @@ namespace SAM.Game
                 return;
             }
 
-            if (this._Statistics.Any(stat => stat.IsModified) ||
-                this._AchievementListView.Items.Cast<ListViewItem>().Any(item =>
-                    item.Tag is Stats.AchievementInfo info && item.Checked != info.IsAchieved))
+            if (this.PendingChangeCount() > 0)
             {
                 this._ScheduleWaitLabel.Text = "Commit or discard your pending changes first, then come back to this tab.";
                 return;
@@ -749,6 +747,7 @@ namespace SAM.Game
             }
 
             info.IsAchieved = true;
+            info.Wanted = true;
             info.UnlockTime = DateTime.Now;
 
             var item = info.Item;
@@ -776,7 +775,19 @@ namespace SAM.Game
 
         private void OnManagerClosing(object sender, FormClosingEventArgs e)
         {
-            if (e.Cancel == true || this._SchedulePanel == null)
+            if (e.Cancel == true)
+            {
+                return;
+            }
+
+            // Only when the user closes it: not at sign-out, shutdown or from Task Manager.
+            if (e.CloseReason == CloseReason.UserClosing && this.ConfirmDiscard("Close and discard") == false)
+            {
+                e.Cancel = true;
+                return;
+            }
+
+            if (this._SchedulePanel == null)
             {
                 return;
             }
@@ -837,6 +848,7 @@ namespace SAM.Game
                 {
                     Id = def.Id,
                     IsAchieved = isAchieved,
+                    Wanted = isAchieved,
                     UnlockTime = isAchieved == true && unlockTime > 0
                         ? DateTimeOffset.FromUnixTimeSeconds(unlockTime).LocalDateTime
                         : null,
@@ -889,7 +901,8 @@ namespace SAM.Game
                 List<ListViewItem> items = new(this._Achievements.Count);
                 foreach (var info in this._Achievements)
                 {
-                    bool wanted = (wantLocked == false && wantUnlocked == false) || (info.IsAchieved ? wantUnlocked : wantLocked);
+                    // Filtered by the ticked state, so the counts on the chips match the list.
+                    bool wanted = (wantLocked == false && wantUnlocked == false) || (info.Wanted ? wantUnlocked : wantLocked);
                     if (wanted == false)
                     {
                         continue;
@@ -905,7 +918,7 @@ namespace SAM.Game
 
                     ListViewItem item = new()
                     {
-                        Checked = info.IsAchieved,
+                        Checked = info.Wanted,
                         Tag = info,
                         Text = info.Name,
                         BackColor = AchievementRowColor(info.Permission),
@@ -962,6 +975,7 @@ namespace SAM.Game
                 this._IsUpdatingAchievementList = false;
             }
 
+            this.UpdateSubtitle(); // the counts follow what is shown
             this.DownloadNextIcons();
         }
 
@@ -1037,23 +1051,18 @@ namespace SAM.Game
             }
         }
 
+        // Every pending change, including ones the filters are hiding.
         private int StoreAchievements()
         {
-            if (this._AchievementListView.Items.Count == 0)
-            {
-                return 0;
-            }
-
             List<Stats.AchievementInfo> achievements = new();
-            foreach (ListViewItem item in this._AchievementListView.Items)
+            foreach (var achievementInfo in this._Achievements)
             {
-                if (item.Tag is not Stats.AchievementInfo achievementInfo ||
-                    achievementInfo.IsAchieved == item.Checked)
+                if (achievementInfo.IsAchieved == achievementInfo.Wanted)
                 {
                     continue;
                 }
 
-                achievementInfo.IsAchieved = item.Checked;
+                achievementInfo.IsAchieved = achievementInfo.Wanted;
                 achievements.Add(achievementInfo);
             }
 
@@ -1154,7 +1163,46 @@ namespace SAM.Game
 
         private void OnRefresh(object sender, EventArgs e)
         {
+            if (this.ConfirmDiscard("Reload and discard") == false)
+            {
+                return;
+            }
             this.RefreshStats();
+        }
+
+        // True when nothing is pending, or the user agreed to lose the pending changes.
+        private bool ConfirmDiscard(string action)
+        {
+            int pending = this.PendingChangeCount();
+            return pending == 0 || SAM.UI.ThemedMessageBox.Show(
+                this,
+                pending == 1 ? $"{action} 1 pending change?" : $"{action} {pending} pending changes?",
+                "Pending changes",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Warning) == DialogResult.Yes;
+        }
+
+        // Discard: every tick and statistic back to what Steam has, without asking Steam again.
+        private void OnDiscard(object sender, EventArgs e)
+        {
+            if (this.PendingChangeCount() == 0 || this.ConfirmDiscard("Discard") == false)
+            {
+                return;
+            }
+            foreach (var info in this._Achievements)
+            {
+                info.Wanted = info.IsAchieved;
+            }
+            if (this._StatisticsDataGridView.IsCurrentCellInEditMode == true)
+            {
+                this._StatisticsDataGridView.CancelEdit();
+            }
+            foreach (var stat in this._Statistics)
+            {
+                stat.Revert();
+            }
+            this._Statistics.ResetBindings();
+            this.GetAchievements();
         }
 
         // Bulk actions skip protected achievements (they can't be changed anyway), and leave
@@ -1175,6 +1223,10 @@ namespace SAM.Game
                     continue;
                 }
                 item.Checked = state;
+                if (item.Tag is Stats.AchievementInfo changed)
+                {
+                    changed.Wanted = state;
+                }
             }
             this._AchievementListView.Invalidate();
             if (skipped > 0)
@@ -1347,6 +1399,8 @@ namespace SAM.Game
                     MessageBoxIcon.Information);
                 e.NewValue = e.CurrentValue;
             }
+
+            info.Wanted = e.NewValue == CheckState.Checked;
         }
 
         private bool IsInArchivedSet(Stats.AchievementInfo info)

@@ -77,6 +77,44 @@ internal static class Program
         Console.WriteLine("Queue tests passed.");
         AchievementSetTests();
         Console.WriteLine("Achievement set tests passed.");
+
+        UpdateTests();
+        Console.WriteLine("Update check tests passed.");
+    }
+
+    private static void UpdateTests()
+    {
+        Check(SAM.Picker.UpdateRelease.ParseTag("v7.2.8") == new Version(7, 2, 8), "tag with v");
+        Check(SAM.Picker.UpdateRelease.ParseTag("7.10.0") == new Version(7, 10, 0), "tag without v");
+        Check(SAM.Picker.UpdateRelease.ParseTag("v7.2") == null && SAM.Picker.UpdateRelease.ParseTag("nightly") == null &&
+            SAM.Picker.UpdateRelease.ParseTag("v7.2.8-beta") == null && SAM.Picker.UpdateRelease.ParseTag(null) == null, "not release tags");
+        Check(SAM.Picker.UpdateRelease.ParseRunning("7.2.8+abc123") == new Version(7, 2, 8), "running version with commit");
+
+        var running = new Version(7, 2, 8);
+        Check(SAM.Picker.UpdateRelease.IsNewer(new Version(7, 2, 9), running), "newer patch");
+        Check(SAM.Picker.UpdateRelease.IsNewer(new Version(7, 3, 0), running), "newer minor");
+        Check(!SAM.Picker.UpdateRelease.IsNewer(new Version(7, 2, 8), running), "same");
+        Check(!SAM.Picker.UpdateRelease.IsNewer(new Version(7, 2, 7), running), "older");
+        Check(!SAM.Picker.UpdateRelease.IsNewer(null, running), "none known");
+        Check(!SAM.Picker.UpdateRelease.IsNewer(new Version(7, 2, 9), new Version(7, 2, 0)), "local build never");
+        Check(SAM.Picker.UpdateRelease.ReleasePage(new Version(7, 2, 9)) ==
+            "https://github.com/hemiipatu/SteamAchievementManager/releases/tag/v7.2.9", "release page");
+
+        string json = "{\"url\":\"x\",\"html_url\":\"y\",\"tag_name\" : \"v7.2.9\",\"name\":\"Release v7.2.9\"}";
+        Check(SAM.Picker.UpdateRelease.TagFromJson(json) == "v7.2.9", "tag from JSON");
+        Check(SAM.Picker.UpdateRelease.TagFromJson("{\"message\":\"Not Found\"}") == null, "no tag in an error");
+
+        var state = new SAM.Picker.UpdateRelease.State
+        {
+            LastCheckUtc = new DateTime(2026, 12, 19, 18, 30, 0, DateTimeKind.Utc),
+            Latest = new Version(7, 2, 9),
+        };
+        var back = SAM.Picker.UpdateRelease.State.Parse(state.Format());
+        Check(back.LastCheckUtc == state.LastCheckUtc && back.Latest == state.Latest && !back.Off, "state round trip");
+        Check(!back.IsDue(state.LastCheckUtc.AddHours(23)) && back.IsDue(state.LastCheckUtc.AddHours(24)), "once a day");
+        Check(new SAM.Picker.UpdateRelease.State().IsDue(DateTime.UtcNow), "never checked: due");
+        var off = SAM.Picker.UpdateRelease.State.Parse("Check-For-Updates = False\r\nlatest = soon\nlast-check = yesterday");
+        Check(off.Off && off.Latest == null && off.LastCheckUtc == DateTime.MinValue && !off.IsDue(DateTime.UtcNow), "turned off, bad lines ignored");
     }
 
     // Steam achievement sets (DLC groups) as the schema stores them: a "groups" node beside "stats".
