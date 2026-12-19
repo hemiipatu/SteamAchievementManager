@@ -24,7 +24,7 @@ namespace SAM.Game
         private Label _SubtitleLabel;
         private ModernButton _GroupBySetChip;
         private ModernButton _ChipAll, _ChipLocked, _ChipUnlocked;
-        private ModernButton _LockShownButton, _InvertShownButton, _UnlockShownButton, _DiscardButton, _CommitButton;
+        private ModernButton _LockShownButton, _InvertShownButton, _UnlockShownButton, _DiscardButton;
         private ToolTip _Tips;
 
         // Grouped under DLC headings only for games that have achievement sets.
@@ -108,9 +108,13 @@ namespace SAM.Game
             void Bulk(ModernButton button, int count, string verb)
             {
                 button.Enabled = count > 0;
-                this._Tips.SetToolTip(button, count == 0 ? $"Nothing shown to {verb.ToLowerInvariant()}"
+                string tip = count == 0 ? $"Nothing shown to {verb.ToLowerInvariant()}"
                     : count == 1 ? $"{verb} 1 shown achievement"
-                    : $"{verb} {count} shown achievements");
+                    : $"{verb} {count} shown achievements";
+                if (this._Tips.GetToolTip(button) != tip) // this runs on every list change
+                {
+                    this._Tips.SetToolTip(button, tip);
+                }
             }
             Bulk(this._LockShownButton, toLock, "Lock");
             Bulk(this._InvertShownButton, toLock + toUnlock, "Invert");
@@ -204,7 +208,6 @@ namespace SAM.Game
             tips.SetToolTip(theme, "Theme");
             tips.SetToolTip(commit, "Save the checked achievements and edited statistics to Steam");
             tips.SetToolTip(discard, "Undo the changes you haven't committed");
-            this._CommitButton = commit;
 
             // Mirror the old buttons' enabled state (set by the loading/storing logic).
             void SyncEnabled()
