@@ -185,6 +185,18 @@ namespace SAM.Game
             };
             this._LoadReveal.Snap(0);
             this._Profile.TextChanged += (sender, e) => this.UpdateLoadButton();
+            // Enter in the profile box: Load player, when it could be clicked.
+            this._Profile.KeyDown += (sender, e) =>
+            {
+                if (e.KeyCode == Keys.Enter)
+                {
+                    e.SuppressKeyPress = true; // no beep
+                    if (this._Load.Enabled && string.IsNullOrWhiteSpace(this._Profile.Text) == false)
+                    {
+                        this.OnLoadPlayer(this._Profile, EventArgs.Empty);
+                    }
+                }
+            };
 
             // Drawn like the Statistics tab: bold centred headers, names on the left, the rest centred.
             int[] weights = { 44, 26, 30 };

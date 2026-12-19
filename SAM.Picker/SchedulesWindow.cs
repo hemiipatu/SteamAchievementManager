@@ -139,6 +139,15 @@ namespace SAM.Picker
                     this.OnOpen(sender, e);
                 }
             };
+            // Enter opens the selected row's game, as Open game does (not the grid's next row).
+            this._List.KeyDown += (sender, e) =>
+            {
+                if (e.KeyCode == Keys.Enter && this._List.CurrentRow != null)
+                {
+                    this.OnOpen(sender, e);
+                    e.Handled = true;
+                }
+            };
             layout.Controls.Add(this._List);
 
             // --- Actions, in a card under the list
