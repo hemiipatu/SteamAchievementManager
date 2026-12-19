@@ -199,7 +199,7 @@ namespace SAM.Picker
         private async void ShowUpdateIfAny()
         {
             Version newer = await UpdateCheck.FindNewerAsync();
-            if (newer == null || this.IsDisposed == true || this._UpdateLink == null)
+            if (newer == null || this.IsDisposed == true)
             {
                 return;
             }
@@ -215,25 +215,16 @@ namespace SAM.Picker
 
         private void ColorUpdateLink()
         {
-            if (this._UpdateLink != null)
-            {
-                this._UpdateLink.LinkColor = Theme.Current.Accent;
-                this._UpdateLink.ActiveLinkColor = Theme.Current.Accent;
-                this._UpdateLink.ForeColor = Theme.Current.TextMuted;
-            }
+            this._UpdateLink.LinkColor = Theme.Current.Accent;
+            this._UpdateLink.ActiveLinkColor = Theme.Current.Accent;
+            this._UpdateLink.ForeColor = Theme.Current.TextMuted;
         }
 
         private void OnUpdateLinkClicked(object sender, LinkLabelLinkClickedEventArgs e)
         {
             if (e.Link.LinkData is string url)
             {
-                try
-                {
-                    using (System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true }))
-                    {
-                    }
-                }
-                catch (Exception ex) when (ex is System.ComponentModel.Win32Exception || ex is InvalidOperationException)
+                if (Browser.TryOpen(url) == false)
                 {
                     this.ShowHeaderMessage("Couldn't open the browser: " + url);
                 }

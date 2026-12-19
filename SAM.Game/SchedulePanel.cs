@@ -655,13 +655,7 @@ namespace SAM.Game
         private void OnFindPlayers(object sender, EventArgs e)
         {
             string url = "https://steamhunters.com/apps/" + this._GameId.ToString(CultureInfo.InvariantCulture) + "/users?state=perfect";
-            try
-            {
-                using (Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }))
-                {
-                }
-            }
-            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception || ex is InvalidOperationException)
+            if (Browser.TryOpen(url) == false)
             {
                 this._Status.Text = "Could not open the browser. Players who completed this game: " + url;
             }
@@ -1100,13 +1094,15 @@ namespace SAM.Game
 
             // Waiting in the queue: run it now, beside the queue, or take it out.
             bool queued = this.ShowsSaved && !this._Running && this._QueuePosition > 0;
-            this._Start.Visible = !queued;
-            this._RunNow.Visible = this._RunAlongside.Visible = this._Unqueue.Visible = queued;
             this._RunNow.Enabled = this._RunAlongside.Enabled = this._Unqueue.Enabled = !busy && !this._Running;
-            this._New.Visible = this.ShowsSaved;
             this._New.Enabled = !busy;
-            this._CancelNew.Visible = this.Replacing;
             this._CancelNew.Enabled = !this._Resolving;
+            // Worked out here, not read back from Visible, which is false while the tab is hidden.
+            bool Shows(ModernButton button) =>
+                button == this._Start ? !queued
+                : button == this._RunNow || button == this._RunAlongside || button == this._Unqueue ? queued
+                : button == this._New ? this.ShowsSaved
+                : button != this._CancelNew || this.Replacing;
             // Buttons shown for the first time can come back in another order, so keep it here.
             var row = this._Start.Parent;
             for (int i = 0; row != null && i < this._ActionButtons.Length; i++)
@@ -1119,12 +1115,18 @@ namespace SAM.Game
             bool first = true;
             foreach (var button in this._ActionButtons)
             {
-                button.Margin = new Padding(first || button.Visible == false ? 0 : Theme.S(8), 0, 0, 0);
-                first &= button.Visible == false;
+                bool shown = Shows(button);
+                button.Visible = shown;
+                if (shown)
+                {
+                    button.Margin = new Padding(first ? 0 : Theme.S(8), 0, 0, 0);
+                    first = false;
+                }
             }
 
-            this._Progress.Visible = this.ShowsSaved && this._Schedule != null;
-            if (this._Progress.Visible == true)
+            bool showProgress = this.ShowsSaved && this._Schedule != null;
+            this._Progress.Visible = showProgress;
+            if (showProgress)
             {
                 this._Progress.SetProgress(this._Schedule.Position, this._Schedule.Items.Count);
             }
@@ -1249,7 +1251,7 @@ namespace SAM.Game
             int position = ScheduleControl.ReadQueue(this._AccountId).PositionOf(this._GameId);
             this._QueuePosition = position;
             this._Status.Text = position > 0
-                ? $"Queued: number {position}. It starts when the schedules ahead of it finish, or choose Run now."
+                ? QueuedStatus(position)
                 : "Queued. It starts when the schedules ahead of it finish.";
             this.UpdateButtons();
         }
@@ -1258,25 +1260,11 @@ namespace SAM.Game
         // also asks this window to start it, which does nothing once it is running.
         private void OnRunFromQueue(bool alongside)
         {
-            if (this._Schedule == null || this._Running || !this.ShowsSaved)
+            if (this._Schedule == null || this._Running || !this.ShowsSaved ||
+                this.TryChangeQueue(alongside
+                    ? () => ScheduleControl.RunAlongside(this._AccountId, this._GameId)
+                    : () => ScheduleControl.RunNow(this._AccountId, this._GameId)) == false)
             {
-                return;
-            }
-            try
-            {
-                if (alongside)
-                {
-                    ScheduleControl.RunAlongside(this._AccountId, this._GameId);
-                }
-                else
-                {
-                    ScheduleControl.RunNow(this._AccountId, this._GameId);
-                }
-            }
-            catch (Exception ex) when (ex is TimeoutException || ScheduleFiles.IsFileProblem(ex))
-            {
-                this.ShowMessage("Could not change the schedule queue: " + ex.Message, "Schedule error",
-                    MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return;
             }
             this._QueuePosition = 0;
@@ -1285,20 +1273,33 @@ namespace SAM.Game
 
         private void OnUnqueue(object sender, EventArgs e)
         {
-            try
+            if (this.TryChangeQueue(() => ScheduleControl.UpdateQueue(this._AccountId, queue => queue.Queued.Remove(this._GameId))) == false)
             {
-                ScheduleControl.UpdateQueue(this._AccountId, queue => queue.Queued.Remove(this._GameId));
-            }
-            catch (Exception ex) when (ex is TimeoutException || ScheduleFiles.IsFileProblem(ex))
-            {
-                this.ShowMessage("Could not change the schedule queue: " + ex.Message, "Schedule error",
-                    MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return;
             }
             this._QueuePosition = 0;
             this._Status.Text = "Out of the queue. It stays paused until you choose Start / resume.";
             this.UpdateButtons();
         }
+
+        // False, after telling the user, when the queue file couldn't be changed.
+        private bool TryChangeQueue(Action change)
+        {
+            try
+            {
+                change();
+                return true;
+            }
+            catch (Exception ex) when (ex is TimeoutException || ScheduleFiles.IsFileProblem(ex))
+            {
+                this.ShowMessage("Could not change the schedule queue: " + ex.Message, "Schedule error",
+                    MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return false;
+            }
+        }
+
+        private static string QueuedStatus(int position) =>
+            $"Queued: number {position}. It starts when the schedules ahead of it finish, or choose Run now.";
 
         // The queue can change from other windows (the Schedules window, another game finishing),
         // so a paused saved schedule checks its place now and then.
@@ -1315,7 +1316,7 @@ namespace SAM.Game
                 this._QueuePosition = position;
                 if (position > 0)
                 {
-                    this._Status.Text = $"Queued: number {position}. It starts when the schedules ahead of it finish, or choose Run now.";
+                    this._Status.Text = QueuedStatus(position);
                 }
                 this.UpdateButtons();
             }

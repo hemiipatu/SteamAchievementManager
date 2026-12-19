@@ -16,7 +16,7 @@ namespace SAM.Picker
 
         private static string StatePath => Path.Combine(AppPaths.Data, "update-check.txt");
 
-        public static Version Running =>
+        private static Version Running =>
             UpdateRelease.ParseRunning(typeof(UpdateCheck).Assembly
                 .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion);
 

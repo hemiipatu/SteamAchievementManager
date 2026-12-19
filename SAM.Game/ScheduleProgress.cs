@@ -33,8 +33,6 @@ namespace SAM.Game
             }
         }
 
-        private string ProgressText => string.Format(CultureInfo.CurrentCulture, "{0:N0} of {1:N0} unlocked", this._Done, this._Total);
-
         public override Size GetPreferredSize(Size proposedSize) =>
             new Size(Theme.S(320), Math.Max(Theme.S(20), this.Font.Height + Theme.S(2)));
 
@@ -45,7 +43,7 @@ namespace SAM.Game
             g.Clear(this.BackColor);
 
             var flags = TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding;
-            string text = this.ProgressText;
+            string text = string.Format(CultureInfo.CurrentCulture, "{0:N0} of {1:N0} unlocked", this._Done, this._Total);
             int textWidth = TextRenderer.MeasureText(g, text, this.Font, Size.Empty, flags).Width;
             TextRenderer.DrawText(g, text, this.Font, new Rectangle(this.Width - textWidth, 0, textWidth, this.Height), p.TextMuted, flags);
 

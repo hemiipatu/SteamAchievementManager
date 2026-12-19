@@ -1185,7 +1185,7 @@ namespace SAM.Game
         // Discard: every tick and statistic back to what Steam has, without asking Steam again.
         private void OnDiscard(object sender, EventArgs e)
         {
-            if (this.PendingChangeCount() == 0 || this.ConfirmDiscard("Discard") == false)
+            if (this.ConfirmDiscard("Discard") == false)
             {
                 return;
             }
