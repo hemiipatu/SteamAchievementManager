@@ -1,5 +1,6 @@
 using System;
 using System.Drawing;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Windows.Forms;
@@ -8,9 +9,10 @@ using SAM.UI;
 namespace SAM.Game
 {
     // Windows 11 style layout for the game window, matching the picker:
-    //   header  - game name with a live subtitle; Refresh, Reset, Theme, Commit changes
+    //   header  - game name with a live subtitle; Refresh, Theme, Reset, Discard, Commit changes
     //   pivot   - Achievements / Statistics / Schedule, then a divider
-    //   page    - Achievements: All / Locked / Unlocked chips, bulk actions, search, the list
+    //   page    - Achievements: All / Locked / Unlocked chips with counts, bulk actions (how many
+    //             each would change in the tooltip), search, the list
     //             Statistics: the stats grid and the editing confirmation
     //             Schedule: the SchedulePanel, once opened (a note until then)
     internal partial class Manager
@@ -21,6 +23,9 @@ namespace SAM.Game
         private SearchBox _AchievementSearch;
         private Label _SubtitleLabel;
         private ModernButton _GroupBySetChip;
+        private ModernButton _ChipAll, _ChipLocked, _ChipUnlocked;
+        private ModernButton _LockShownButton, _InvertShownButton, _UnlockShownButton, _DiscardButton, _CommitButton;
+        private ToolTip _Tips;
 
         // Grouped under DLC headings only for games that have achievement sets.
         private bool IsGroupedBySet => this._GroupBySetChip?.Checked == true && this._AchievementSets.Count > 0;
@@ -63,9 +68,56 @@ namespace SAM.Game
         private static Color AchievementRowColor(int permission) =>
             (permission & 3) == 0 ? Theme.Current.Surface : Theme.Current.ProtectedRow;
 
+        // Every pending change, including achievements the filters are hiding.
         private int PendingChangeCount() =>
-            this._AchievementListView.Items.Count(item => item.Tag is Stats.AchievementInfo info && item.Checked != info.IsAchieved) +
+            this._Achievements.Count(info => info.Wanted != info.IsAchieved) +
             this._Statistics.Count(stat => stat.IsModified);
+
+        // The counts on the filter chips, what each bulk action would change among the shown
+        // achievements (the same ones SetAllAchievements skips are left out), and Discard.
+        private void UpdateCounts(int pending)
+        {
+            if (this._ChipAll == null)
+            {
+                return;
+            }
+
+            int all = this._Achievements.Count;
+            int unlocked = this._Achievements.Count(info => info.Wanted);
+            bool loaded = all > 0;
+            this._ChipAll.Badge = loaded ? all.ToString(CultureInfo.CurrentCulture) : null;
+            this._ChipLocked.Badge = loaded ? (all - unlocked).ToString(CultureInfo.CurrentCulture) : null;
+            this._ChipUnlocked.Badge = loaded ? unlocked.ToString(CultureInfo.CurrentCulture) : null;
+
+            int toLock = 0, toUnlock = 0;
+            foreach (ListViewItem item in this._AchievementListView.Items)
+            {
+                if (item.Tag is not Stats.AchievementInfo info || (info.Permission & 3) != 0)
+                {
+                    continue;
+                }
+                if (item.Checked == true)
+                {
+                    toLock++;
+                }
+                else if (info.CanUnlock == true)
+                {
+                    toUnlock++;
+                }
+            }
+            void Bulk(ModernButton button, int count, string verb)
+            {
+                button.Enabled = count > 0;
+                this._Tips.SetToolTip(button, count == 0 ? $"Nothing shown to {verb.ToLowerInvariant()}"
+                    : count == 1 ? $"{verb} 1 shown achievement"
+                    : $"{verb} {count} shown achievements");
+            }
+            Bulk(this._LockShownButton, toLock, "Lock");
+            Bulk(this._InvertShownButton, toLock + toUnlock, "Invert");
+            Bulk(this._UnlockShownButton, toUnlock, "Unlock");
+
+            this._DiscardButton.Enabled = pending > 0 && this._StoreButton.Enabled == true;
+        }
 
         // Status line under the game name: last status message, icon downloads, pending changes.
         private void UpdateSubtitle()
@@ -86,6 +138,7 @@ namespace SAM.Game
                 text += pending == 1 ? "  ·  1 change pending" : $"  ·  {pending} changes pending";
             }
             this._SubtitleLabel.Text = text;
+            this.UpdateCounts(pending);
         }
 
         private static ModernButton IconButton(string glyph, string fallbackText) => new ModernButton
@@ -99,6 +152,7 @@ namespace SAM.Game
         {
             this.SuspendLayout();
             var tips = new ToolTip(this.components);
+            this._Tips = tips;
 
             // The old toolbars and status bar are replaced below; their items still carry state
             // (enabled flags, status text) that the existing logic uses.
@@ -136,6 +190,8 @@ namespace SAM.Game
             var refresh = IconButton(Glyph.Refresh, "Refresh");
             var reset = new ModernButton { Kind = ButtonKind.Danger, Glyph = Glyph.Reset, Text = "Reset" };
             var theme = IconButton(Glyph.Palette, "Theme");
+            var discard = new ModernButton { Kind = ButtonKind.Secondary, Text = "Discard", Enabled = false };
+            this._DiscardButton = discard;
             var commit = new ModernButton
             {
                 Kind = ButtonKind.Primary,
@@ -147,6 +203,8 @@ namespace SAM.Game
             tips.SetToolTip(reset, "Reset achievements and/or statistics for this game");
             tips.SetToolTip(theme, "Theme");
             tips.SetToolTip(commit, "Save the checked achievements and edited statistics to Steam");
+            tips.SetToolTip(discard, "Undo the changes you haven't committed");
+            this._CommitButton = commit;
 
             // Mirror the old buttons' enabled state (set by the loading/storing logic).
             void SyncEnabled()
@@ -154,6 +212,7 @@ namespace SAM.Game
                 refresh.Enabled = this._ReloadButton.Enabled;
                 refresh.Spinning = this._ReloadButton.Enabled == false; // loading in progress
                 commit.Enabled = this._StoreButton.Enabled;
+                this.UpdateSubtitle();
             }
             SyncEnabled();
             this._ReloadButton.EnabledChanged += (sender, e) => SyncEnabled();
@@ -162,6 +221,7 @@ namespace SAM.Game
             refresh.Click += (sender, e) => this.OnRefresh(sender, e);
             reset.Click += (sender, e) => this.OnResetAllStats(sender, e);
             commit.Click += (sender, e) => this.OnStore(sender, e);
+            discard.Click += (sender, e) => this.OnDiscard(sender, e);
 
             ThemeFlyout themeFlyout = null;
             theme.Click += (sender, e) =>
@@ -178,7 +238,7 @@ namespace SAM.Game
                 Margin = Padding.Empty,
                 Anchor = AnchorStyles.Right,
             };
-            actions.Controls.AddRange(new Control[] { refresh, theme, reset, commit });
+            actions.Controls.AddRange(new Control[] { refresh, theme, reset, discard, commit });
 
             var header = new TableLayoutPanel
             {
@@ -237,6 +297,9 @@ namespace SAM.Game
             var chipAll = new ModernButton { Kind = ButtonKind.Chip, Text = "All", Checked = true };
             var chipLocked = new ModernButton { Kind = ButtonKind.Chip, Text = "Locked" };
             var chipUnlocked = new ModernButton { Kind = ButtonKind.Chip, Text = "Unlocked" };
+            this._ChipAll = chipAll;
+            this._ChipLocked = chipLocked;
+            this._ChipUnlocked = chipUnlocked;
             void SetFilter(ModernButton chosen)
             {
                 chipAll.Checked = chosen == chipAll;
@@ -271,9 +334,9 @@ namespace SAM.Game
             lockAll.Margin = new Padding(Theme.S(16), 0, Theme.S(4), 0);
             invertAll.Margin = new Padding(0, 0, Theme.S(4), 0);
             unlockAll.Margin = Padding.Empty;
-            tips.SetToolTip(lockAll, "Lock all shown achievements");
-            tips.SetToolTip(invertAll, "Invert all shown achievements");
-            tips.SetToolTip(unlockAll, "Unlock all shown achievements");
+            this._LockShownButton = lockAll;
+            this._InvertShownButton = invertAll;
+            this._UnlockShownButton = unlockAll;
             lockAll.Click += (sender, e) => this.OnLockAll(sender, e);
             invertAll.Click += (sender, e) => this.OnInvertAll(sender, e);
             unlockAll.Click += (sender, e) => this.OnUnlockAll(sender, e);

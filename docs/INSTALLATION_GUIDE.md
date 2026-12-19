@@ -112,6 +112,9 @@ Unlock one achievement, choose **Commit changes**, and check it on your Steam pr
 
 ## 🔄 Updating
 
+Release builds say **Version X is available** under **Library** when a newer release is out (checked at most once a
+day); its link opens the release page.
+
 1. Close SAM (a running schedule resumes when SAM starts again)
 2. Replace the program files (`*.exe`, `*.dll`, `*.exe.config`) with the new version
 3. **Keep the `data\` folder**: it holds your theme and schedules
@@ -175,7 +178,7 @@ Achievements and statistics already changed on Steam stay as they are.
 
 - **No installation:** SAM writes nothing to the registry; it only reads the Steam install path and the Windows light/dark setting.
 - **No credentials:** SAM uses the running Steam client and never asks for a password or a Steam Web API key.
-- **Network use:** The game list from `gib.me`, logos and icons from Steam's CDNs, and public profile data from Steam Community for schedules.
+- **Network use:** The game list from `gib.me`, logos and icons from Steam's CDNs, public profile data from Steam Community for schedules, and, at most once a day, the latest release's number from GitHub (turn it off with **Don't check again**).
 - **Leaderboard rules:** Automated or edited unlocks may violate Steam Hunters or other leaderboard rules.
 
 ---

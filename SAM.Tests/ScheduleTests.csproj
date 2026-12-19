@@ -14,5 +14,6 @@
     <Compile Include="..\SAM.UI\AchievementProgress.cs" Link="AchievementProgress.cs" />
     <Compile Include="..\SAM.Game\StatsMessages.cs" Link="StatsMessages.cs" />
     <Compile Include="..\SAM.Picker\GameArt.cs" Link="GameArt.cs" />
+    <Compile Include="..\SAM.Picker\UpdateRelease.cs" Link="UpdateRelease.cs" />
   </ItemGroup>
 </Project>

@@ -45,6 +45,16 @@ namespace SAM.Game
         private readonly ModernButton _Pause = new() { Text = "Pause", Kind = ButtonKind.Secondary };
         private readonly ModernButton _Delete = new() { Text = "Delete schedule", Kind = ButtonKind.Danger };
         private readonly ModernButton _ResetEdits = new() { Text = "Reset edited waits", Kind = ButtonKind.Danger };
+        // Shown instead of Start / resume while the schedule waits in the queue.
+        private readonly ModernButton _RunNow = new() { Text = "Run now", Kind = ButtonKind.Primary };
+        private readonly ModernButton _RunAlongside = new() { Text = "Run alongside", Kind = ButtonKind.Secondary };
+        private readonly ModernButton _Unqueue = new() { Text = "Take out of queue", Kind = ButtonKind.Secondary };
+        // Another player's schedule in place of the saved one, which stays until the new one is saved.
+        private readonly ModernButton _New = new() { Text = "New schedule", Kind = ButtonKind.Secondary };
+        private readonly ModernButton _CancelNew = new() { Text = "Cancel", Kind = ButtonKind.Secondary };
+        private readonly ModernButton[] _ActionButtons;
+        private readonly ScheduleProgress _Progress = new() { Anchor = AnchorStyles.Left | AnchorStyles.Right };
+        private readonly ToolTip _Tips = new();
         private readonly ModernGrid _List = new()
         {
             Dock = DockStyle.Fill,
@@ -89,6 +99,16 @@ namespace SAM.Game
         private bool _NeedsSave;
         private bool _ShutDown;
         private int _SortColumn = -1; // -1: schedule order
+        private int _QueuePosition; // 0: not waiting in the queue
+        private DateTime _NextQueueCheck;
+        // While a new schedule is being made: the saved one (still on disk) and its skipped list.
+        private AchievementSchedule _Saved;
+        private List<(string Id, string Text)> _SavedExcluded;
+
+        private bool Replacing => this._Saved != null;
+
+        // The schedule shown is the one on disk, so changes to it are saved straight away.
+        private bool ShowsSaved => this._Persisted && !this.Replacing;
         private bool _SortDescending;
 
         // Raised after each scheduled achievement is confirmed unlocked (argument: achievement id).
@@ -208,12 +228,17 @@ namespace SAM.Game
                 // Padding only applies to docked children, so place the row inside it ourselves.
                 Location = new Point(actions.Padding.Left, actions.Padding.Top),
             };
-            var actionButtons = new[] { this._Start, this._SavePaused, this._Pause, this._ResetEdits, this._Delete };
-            for (int i = 0; i < actionButtons.Length; i++)
+            this._ActionButtons = new[]
             {
-                actionButtons[i].Margin = new Padding(i == 0 ? 0 : Theme.S(8), 0, 0, 0);
-            }
-            actionRow.Controls.AddRange(actionButtons);
+                this._Start, this._RunNow, this._RunAlongside, this._Unqueue, this._SavePaused, this._Pause,
+                this._New, this._CancelNew, this._ResetEdits, this._Delete,
+            };
+            actionRow.Controls.AddRange(this._ActionButtons);
+            this._Tips.SetToolTip(this._RunNow, "Run it now in the queue's place; the queue's schedule goes back to number 1, where it left off");
+            this._Tips.SetToolTip(this._RunAlongside, "Take it out of the queue and run it next to the queue");
+            this._Tips.SetToolTip(this._Unqueue, "Take it out of the queue; it stays paused until you choose Start / resume");
+            this._Tips.SetToolTip(this._New, "Load another player; this schedule stays until you start or save the new one");
+            this._Tips.SetToolTip(this._CancelNew, "Keep the saved schedule");
             actions.Controls.Add(actionRow);
 
             // The options rest behind a "Wait adjustment" button centred under the list, which
@@ -276,9 +301,20 @@ namespace SAM.Game
                 Margin = new Padding(0, Theme.S(12), 0, 0), // matches the window's bottom padding
             };
             this._Status.MaximumSize = new Size(Theme.S(860), 0);
-            // Padding only applies to docked children, so place the label inside it ourselves.
-            this._Status.Location = new Point(statusBox.Padding.Left, statusBox.Padding.Top);
-            statusBox.Controls.Add(this._Status);
+            this._Status.Anchor = AnchorStyles.None;
+            // The status line, and under it the progress of a saved schedule.
+            var statusStack = new TableLayoutPanel
+            {
+                ColumnCount = 1,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Margin = Padding.Empty,
+                // Padding only applies to docked children, so place the stack inside it ourselves.
+                Location = new Point(statusBox.Padding.Left, statusBox.Padding.Top),
+            };
+            statusStack.Controls.Add(this._Status, 0, 0);
+            statusStack.Controls.Add(this._Progress, 0, 1);
+            statusBox.Controls.Add(statusStack);
             layout.Controls.Add(statusBox, 0, 5);
             this.Controls.Add(layout);
 
@@ -294,6 +330,11 @@ namespace SAM.Game
             this._Pause.Click += this.OnPause;
             this._Delete.Click += this.OnDelete;
             this._ResetEdits.Click += this.OnResetEdits;
+            this._RunNow.Click += (sender, e) => this.OnRunFromQueue(alongside: false);
+            this._RunAlongside.Click += (sender, e) => this.OnRunFromQueue(alongside: true);
+            this._Unqueue.Click += this.OnUnqueue;
+            this._New.Click += this.OnNewSchedule;
+            this._CancelNew.Click += (sender, e) => this.KeepSaved("Kept the saved schedule.");
             this._List.CellDoubleClick += (sender, e) =>
             {
                 if (e.RowIndex >= 0)
@@ -315,11 +356,16 @@ namespace SAM.Game
             this.UpdateButtons();
 
             // Colours come from the game window's theme, which styles this tab with the rest.
-            EventHandler recolor = (sender, e) => this.RefreshList();
+            EventHandler recolor = (sender, e) =>
+            {
+                this.RefreshList();
+                this._Progress.Invalidate();
+            };
             Theme.Changed += recolor;
             this.Disposed += (sender, e) =>
             {
                 Theme.Changed -= recolor;
+                this._Tips.Dispose();
                 this._LoadReveal.Dispose();
                 foreach (var icon in this._Icons.Values)
                 {
@@ -372,6 +418,7 @@ namespace SAM.Game
                     this.LoadSettingsFromSchedule();
                     string source = ScheduleSource.Describe(this._Schedule.SourceName, this._Schedule.SourceId);
                     int queued = ScheduleControl.ReadQueue(this._AccountId).PositionOf(this._GameId);
+                    this._QueuePosition = queued;
                     this._Status.Text = queued > 0
                         ? $"Saved schedule loaded. Source: {source}. Queued: number {queued}; it starts when the schedules ahead of it finish."
                         : this._Schedule.ShouldAutoResume()
@@ -897,7 +944,7 @@ namespace SAM.Game
             }
 
             this.RefreshList();
-            if (this._Persisted)
+            if (this.ShowsSaved)
             {
                 this.Save();
             }
@@ -919,7 +966,7 @@ namespace SAM.Game
                 item.OverrideWaitTicks = 0;
             }
             this.RefreshList();
-            if (this._Persisted)
+            if (this.ShowsSaved)
             {
                 this.Save();
             }
@@ -989,7 +1036,7 @@ namespace SAM.Game
             {
                 this.ApplySettingsTo(this._Schedule);
                 this.RefreshList();
-                if (this._Persisted)
+                if (this.ShowsSaved)
                 {
                     this.Save();
                 }
@@ -1042,14 +1089,45 @@ namespace SAM.Game
         private void UpdateButtons()
         {
             bool busy = this._Resolving || this._RequestedUser != 0 || this._WaitingForStore || this._NeedsRestart;
-            this._Load.Enabled = !busy && !this._Running && !this._Persisted;
+            this._Load.Enabled = !busy && !this._Running && (!this._Persisted || this.Replacing);
             this._Profile.Enabled = this._Load.Enabled;
             this._Start.Enabled = !busy && !this._Running && this._Schedule != null &&
                 this._Schedule.Position < this._Schedule.Items.Count;
             // Only a new schedule, not yet saved: Start saves it too, and Pause saves a saved one.
-            this._SavePaused.Enabled = !busy && !this._Running && this._Schedule != null && !this._Persisted;
+            this._SavePaused.Enabled = !busy && !this._Running && this._Schedule != null && !this.ShowsSaved;
             this._Pause.Enabled = this._Running && !this._WaitingForStore;
-            this._Delete.Enabled = !busy && !this._Running && this._Schedule != null;
+            this._Delete.Enabled = !busy && !this._Running && this._Schedule != null && !this.Replacing;
+
+            // Waiting in the queue: run it now, beside the queue, or take it out.
+            bool queued = this.ShowsSaved && !this._Running && this._QueuePosition > 0;
+            this._Start.Visible = !queued;
+            this._RunNow.Visible = this._RunAlongside.Visible = this._Unqueue.Visible = queued;
+            this._RunNow.Enabled = this._RunAlongside.Enabled = this._Unqueue.Enabled = !busy && !this._Running;
+            this._New.Visible = this.ShowsSaved;
+            this._New.Enabled = !busy;
+            this._CancelNew.Visible = this.Replacing;
+            this._CancelNew.Enabled = !this._Resolving;
+            // Buttons shown for the first time can come back in another order, so keep it here.
+            var row = this._Start.Parent;
+            for (int i = 0; row != null && i < this._ActionButtons.Length; i++)
+            {
+                if (row.Controls.GetChildIndex(this._ActionButtons[i]) != i)
+                {
+                    row.Controls.SetChildIndex(this._ActionButtons[i], i);
+                }
+            }
+            bool first = true;
+            foreach (var button in this._ActionButtons)
+            {
+                button.Margin = new Padding(first || button.Visible == false ? 0 : Theme.S(8), 0, 0, 0);
+                first &= button.Visible == false;
+            }
+
+            this._Progress.Visible = this.ShowsSaved && this._Schedule != null;
+            if (this._Progress.Visible == true)
+            {
+                this._Progress.SetProgress(this._Schedule.Position, this._Schedule.Items.Count);
+            }
 
             // Adjustments can be changed while paused, not while a schedule is running.
             bool canAdjust = this.CanAdjust;
@@ -1080,6 +1158,9 @@ namespace SAM.Game
             {
                 ScheduleFiles.Write(this._Path, this._Schedule);
                 this._Persisted = true;
+                // A new schedule written over the saved one has replaced it.
+                this._Saved = null;
+                this._SavedExcluded = null;
                 this._NeedsSave = false;
                 this._NextCheckpointSave = DateTime.UtcNow + CheckpointSaveInterval;
                 return true;
@@ -1166,15 +1247,135 @@ namespace SAM.Game
                 return;
             }
             int position = ScheduleControl.ReadQueue(this._AccountId).PositionOf(this._GameId);
+            this._QueuePosition = position;
             this._Status.Text = position > 0
-                ? $"Queued: number {position}. It starts when the schedules ahead of it finish; Schedules in the library can run it now."
+                ? $"Queued: number {position}. It starts when the schedules ahead of it finish, or choose Run now."
                 : "Queued. It starts when the schedules ahead of it finish.";
+            this.UpdateButtons();
+        }
+
+        // Run now / Run alongside on a queued schedule: it starts here straight away. The queue
+        // also asks this window to start it, which does nothing once it is running.
+        private void OnRunFromQueue(bool alongside)
+        {
+            if (this._Schedule == null || this._Running || !this.ShowsSaved)
+            {
+                return;
+            }
+            try
+            {
+                if (alongside)
+                {
+                    ScheduleControl.RunAlongside(this._AccountId, this._GameId);
+                }
+                else
+                {
+                    ScheduleControl.RunNow(this._AccountId, this._GameId);
+                }
+            }
+            catch (Exception ex) when (ex is TimeoutException || ScheduleFiles.IsFileProblem(ex))
+            {
+                this.ShowMessage("Could not change the schedule queue: " + ex.Message, "Schedule error",
+                    MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+            this._QueuePosition = 0;
+            this.StartRunning();
+        }
+
+        private void OnUnqueue(object sender, EventArgs e)
+        {
+            try
+            {
+                ScheduleControl.UpdateQueue(this._AccountId, queue => queue.Queued.Remove(this._GameId));
+            }
+            catch (Exception ex) when (ex is TimeoutException || ScheduleFiles.IsFileProblem(ex))
+            {
+                this.ShowMessage("Could not change the schedule queue: " + ex.Message, "Schedule error",
+                    MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+            this._QueuePosition = 0;
+            this._Status.Text = "Out of the queue. It stays paused until you choose Start / resume.";
+            this.UpdateButtons();
+        }
+
+        // The queue can change from other windows (the Schedules window, another game finishing),
+        // so a paused saved schedule checks its place now and then.
+        private void CheckQueuePosition()
+        {
+            if (this._Running || !this.ShowsSaved || DateTime.UtcNow < this._NextQueueCheck)
+            {
+                return;
+            }
+            this._NextQueueCheck = DateTime.UtcNow.AddSeconds(2);
+            int position = ScheduleControl.ReadQueue(this._AccountId).PositionOf(this._GameId);
+            if (position != this._QueuePosition)
+            {
+                this._QueuePosition = position;
+                if (position > 0)
+                {
+                    this._Status.Text = $"Queued: number {position}. It starts when the schedules ahead of it finish, or choose Run now.";
+                }
+                this.UpdateButtons();
+            }
+        }
+
+        // New schedule: the form opens again for another player, and the saved schedule stays on
+        // disk (and in its place in the queue) until the new one is started or saved paused.
+        private void OnNewSchedule(object sender, EventArgs e)
+        {
+            if (this._Schedule == null || this.Replacing || this._WaitingForStore)
+            {
+                return;
+            }
+            if (this._Running)
+            {
+                this.OnPause(this, EventArgs.Empty);
+                if (this._Running)
+                {
+                    return;
+                }
+            }
+            this._Saved = this._Schedule;
+            this._SavedExcluded = this._Excluded.ToList();
+            this._Schedule = null;
+            this._Excluded.Clear();
+            this._Status.Text = "Enter another player's profile URL. The saved schedule stays until you start or save the new one.";
+            this.RefreshList();
+            this.UpdateButtons();
+            this._Profile.Focus();
+        }
+
+        // Back to the saved schedule, dropping a new one that wasn't saved (status: null keeps
+        // the status line as it is).
+        private void KeepSaved(string status)
+        {
+            if (!this.Replacing)
+            {
+                return;
+            }
+            this._RequestedUser = 0; // a player still loading is ignored
+            this._RequestedName = null;
+            this._Schedule = this._Saved;
+            this._Excluded.Clear();
+            this._Excluded.AddRange(this._SavedExcluded);
+            this._Saved = null;
+            this._SavedExcluded = null;
+            this.LoadSettingsFromSchedule();
+            if (status != null)
+            {
+                this._Status.Text = status;
+            }
+            this.RefreshList();
             this.UpdateButtons();
         }
 
         // A request from the Schedules window (or another game window moving the queue on).
         public void RunCommand(string command)
         {
+            // Commands are about the saved schedule, not a new one still being made.
+            this.KeepSaved(null);
             switch (command)
             {
                 case ScheduleControl.StartCommand:
@@ -1254,6 +1455,7 @@ namespace SAM.Game
 
         private void OnTick(object sender, EventArgs e)
         {
+            this.CheckQueuePosition();
             if (this._RequestedUser != 0 && DateTime.UtcNow >= this._RequestDeadline)
             {
                 this._RequestedUser = 0;
@@ -1420,6 +1622,9 @@ namespace SAM.Game
             {
                 return true;
             }
+
+            // A new schedule that wasn't saved is dropped; the saved one is what gets saved.
+            this.KeepSaved(null);
 
             if (interactive && this._WaitingForStore &&
                 this.ShowMessage("Steam has not confirmed the pending unlock. Close anyway? The schedule re-checks the achievement when it resumes.",

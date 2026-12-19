@@ -64,13 +64,14 @@ For detailed installation, verification, updating and uninstallation steps, see 
 
 | Task | How |
 |------|-----|
-| Find a game | Type its name in **Search your games**, or use the **Games**, **Demos**, **Mods** and **Other** chips to choose which kinds are shown |
-| Open a game not in the list | Choose **Add game**, enter its app ID and choose **Add** |
+| Find a game | Type its name or app ID in **Search by name or app ID**, or use the **Games**, **Demos**, **Mods** and **Other** chips to choose which kinds are shown. A game whose app ID you type is shown even when a chip or a hide option would hide it, and **Enter** opens it |
+| Open a game not in the list | Type its app ID in the search box and press **Enter**, or choose **Add game**, enter its app ID and choose **Add** |
 | Sort your library | **Sort** button in the picker: Name (A to Z or Z to A), or Completion (highest or lowest first). Completion is known for games you've opened in SAM or viewed in the Steam library; the rest are listed after them |
 | Hide finished games | The **Hide completed** chip hides games with every achievement unlocked; the count under **Library** says how many are hidden. Games whose completion isn't known stay visible. SAM remembers the choice |
 | Hide games without achievements | The **Hide no achievements** chip (on until you switch it off) hides soundtracks, tools and other apps Steam lists without achievements; the count under **Library** says how many are hidden. Games SAM hasn't seen the achievements of yet stay visible. SAM remembers the choice |
 | Reload your library | Refresh button (↻) in the picker |
-| Lock or unlock achievements | Tick them, or use the **Lock all**, **Invert** or **Unlock all** buttons (they apply to the achievements shown), then **Commit changes** |
+| Lock or unlock achievements | Tick them, or use the **Lock all**, **Invert** or **Unlock all** buttons (they apply to the achievements shown; the tooltip says how many each would change, and a button with nothing to change is greyed out), then **Commit changes**. The **All**, **Locked** and **Unlocked** chips show how many there are, counting the ticks you haven't committed. Ticks are kept when you change the filter, and **Commit changes** commits them all, shown or not |
+| Undo changes before committing | **Discard** puts every tick and statistic back as Steam has them (asks to confirm). Refresh and closing the window also ask before throwing pending changes away |
 | Show only some achievements | The **All**, **Locked** and **Unlocked** chips, or type in **Filter achievements** (matches names, API names and descriptions) |
 | Group achievements by DLC | The **By DLC** chip (shown for games whose achievements Steam splits into sets) lists the base game first, then each DLC under its own heading with its progress, as the Steam library does. SAM remembers the choice. Achievements in DLC you don't own, and archived ones, show **Can't be unlocked**: Steam refuses them, so SAM leaves them locked and the schedule skips them |
 | Edit statistics | Open **Statistics**, tick the confirmation box, edit values, then **Commit changes** |
@@ -86,7 +87,7 @@ Scheduling unlocks a game's achievements at the same pace as another player.
 
 1. Open a game and select the **Schedule** tab, beside **Achievements** and **Statistics**. It opens once the game's achievements have loaded and there are no uncommitted changes.
 2. Enter a Steam Community or Steam Hunters profile URL (`/id/...` or `/profiles/...`) and choose **Load player**. Check the player's name and Steam ID shown under the list; Steam Hunters vanity URLs are resolved as Steam Community vanity URLs. No Steam Web API key is needed, but Steam must be able to retrieve the player's achievements. To find a player, choose **Find players**: it opens the Steam Hunters list of players who completed the game in your browser.
-3. Review the scheduled and skipped achievements, then choose **Start / resume**, or **Save paused** to keep it without starting it (it doesn't resume by itself until you choose **Start / resume**). **Pause** stops it and **Delete schedule** removes it. If another schedule is already running, a new one waits in the queue by default (see [Queue or run several at once](#queue-or-run-several-at-once)).
+3. Review the scheduled and skipped achievements, then choose **Start / resume**, or **Save paused** to keep it without starting it (it doesn't resume by itself until you choose **Start / resume**). **Pause** stops it and **Delete schedule** removes it. Under the status line, a bar shows how many of the schedule's achievements are unlocked. To follow another player instead, choose **New schedule**: the saved schedule stays (in its place in the queue too) until you start or save the new one, and **Cancel** goes back to it. If another schedule is already running, a new one waits in the queue by default (see [Queue or run several at once](#queue-or-run-several-at-once)).
 
 ![The Schedule tab with a player loaded: five achievements to unlock at that player's pace, long gaps shortened to a 10-minute break, the already unlocked ones skipped, and the player's name and Steam ID](docs/images/schedule-preview.png)
 
@@ -105,6 +106,7 @@ A started schedule runs until it is paused, deleted, completed, or stopped by a 
 - A running schedule keeps going while you use the **Achievements** or **Statistics** tab; achievements it unlocks are ticked there as they happen.
 - Closing the game window or SAM saves progress. Starting SAM reopens the game window for every schedule that was still running, and the schedule resumes. Time while SAM is closed does not count towards the wait.
 - A schedule stopped by **Pause** or a Steam error must be resumed manually.
+- While a schedule waits in the queue, its **Schedule** tab has **Run now**, **Run alongside** and **Take out of queue** in place of **Start / resume** (see [Queue or run several at once](#queue-or-run-several-at-once)).
 - Each game has one window: opening a game that is already open brings its window to the front.
 
 #### The Schedules window
@@ -131,7 +133,7 @@ The chips at the top of the **Schedules** window choose what happens when you st
 - The queue runs one schedule at a time (marked **Now**). When it completes or is deleted, the first queued one starts by itself, opening its game window, and its first achievement unlocks right away.
 - Schedules run **alongside** sit outside the queue: they don't hold it up, and finishing them doesn't move it on.
 - **Pausing** the queue's schedule, or a Steam error, holds the queue until it's resumed. **Pausing** a queued schedule takes it out of the queue.
-- Queued games have **Run now**, **Run alongside**, **Move up** and **Move down**. **Run now** takes the queue's place and puts the queue's schedule back at number 1, paused where it left off. **Move up** on number 1 does the same, after asking; **Move down** on the queue's schedule swaps it with number 1.
+- Queued games have **Run now**, **Run alongside**, **Move up** and **Move down** in the **Schedules** window; **Run now**, **Run alongside** and **Take out of queue** are also on the game's own **Schedule** tab. **Run now** takes the queue's place and puts the queue's schedule back at number 1, paused where it left off. **Move up** on number 1 does the same, after asking; **Move down** on the queue's schedule swaps it with number 1.
 - Switching to **Several at once** starts the whole queue alongside. Switching back to **One at a time** leaves running schedules running; only new starts are queued.
 - When a schedule completes, its game window starts the next queued one, even with the library closed. The library and the **Schedules** window also start it if that was missed (for example, the window was closed at that moment).
 - The setting and the queue are kept per Steam account in `data\schedules\<account>.queue.xml`.
@@ -173,6 +175,8 @@ SteamAchievementManager/
 │   ├── library-sort.txt                (Library order)
 │   ├── hide-completed.txt              (Hide completed games on or off)
 │   ├── hide-no-achievements.txt        (Hide games without achievements on or off)
+│   ├── group-by-dlc.txt                (Group achievements by DLC on or off)
+│   ├── update-check.txt                (Update check: on or off, and when it last asked GitHub)
 │   └── schedules/                      (One schedule per Steam account and game, and each account's queue)
 └── cache/                              (Downloads - safe to delete)
     ├── games.xml                       (Game list, with games.xml.meta)
@@ -190,6 +194,7 @@ To update SAM, replace the program files and keep `data/`. Files from older vers
   - Lists owned games as a fast, scrollable wall of logos, with a letter tile for any game whose art can't be loaded
   - Filters by name and type, hides completed games, and adds games by app ID
   - Resumes schedules that were running when SAM closed
+  - Says when a newer release is out (see [Update Check](#update-check))
   - Shows every schedule and the queue in the **Schedules** window
 - **Best for:** Starting SAM and choosing a game
 
@@ -231,6 +236,13 @@ Use the palette button at the top of either window to choose **Use system settin
 ### Schedule Wait Adjustment
 
 Open **Wait adjustment** in the **Schedule** tab to set the long-gap threshold, the break that replaces it and the speed multiplier. The settings are saved with each schedule.
+
+### Update Check
+
+Release builds ask GitHub for the latest release when the library starts, at most once a day, and show **Version X is
+available** under **Library** when there is a newer one. The link opens the release page; nothing is downloaded or
+installed. **Don't check again** turns it off, as does `check-for-updates = false` in `data\update-check.txt`, where SAM
+also keeps when it last checked. Local builds (version x.y.0) never check, and a failed check stays silent.
 
 ### Clearing Downloads
 

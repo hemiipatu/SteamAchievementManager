@@ -321,6 +321,30 @@ namespace SAM.UI
         [DefaultValue(false)]
         public bool ShowCheck { get; set; }
 
+        private string _Badge;
+
+        // A short extra after the text in a softer colour, such as a count on a filter chip
+        // ("Locked 3"). Only for buttons without an icon.
+        [DefaultValue(null)]
+        public string Badge
+        {
+            get => this._Badge;
+            set
+            {
+                if (this._Badge == value)
+                {
+                    return;
+                }
+                this._Badge = value;
+                this.Invalidate();
+                this.Parent?.PerformLayout(this, nameof(this.Badge));
+            }
+        }
+
+        private bool ShowsBadge => string.IsNullOrEmpty(this._Badge) == false && this.ShowsGlyph == false;
+
+        private int BadgeWidth => TextRenderer.MeasureText(this._Badge, this.Font, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.NoPadding).Width;
+
         private System.Windows.Forms.Timer _SpinTimer;
         private System.Diagnostics.Stopwatch _SpinClock;
         private bool _Spinning;
@@ -423,6 +447,10 @@ namespace SAM.UI
 
             var text = TextRenderer.MeasureText(this.Text, this.Font, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.NoPadding);
             int width = text.Width + Theme.S(this._Kind == ButtonKind.Chip ? 28 : 32);
+            if (this.ShowsBadge == true)
+            {
+                width += Theme.S(6) + this.BadgeWidth;
+            }
             if (this.ShowsGlyph == true)
             {
                 width += GlyphSize + Theme.S(8);
@@ -632,7 +660,19 @@ namespace SAM.UI
                 }
             }
 
-            if (content.Width > 0)
+            if (content.Width > 0 && this.ShowsBadge == true && this.LeftAligned == false)
+            {
+                // Text and badge centred together; the badge a step towards the fill colour.
+                int textWidth = this.MeasuredTextWidth();
+                int badgeWidth = this.BadgeWidth;
+                int left = (this.Width - textWidth - Theme.S(6) - badgeWidth) / 2;
+                var flags = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding;
+                TextRenderer.DrawText(g, this.Text, this.Font, new Rectangle(left, 0, textWidth + Theme.S(2), this.Height), text, flags);
+                TextRenderer.DrawText(
+                    g, this._Badge, this.Font, new Rectangle(left + textWidth + Theme.S(6), 0, badgeWidth + Theme.S(2), this.Height),
+                    enabled ? Palette.Mix(text, fill, 0.35) : text, flags);
+            }
+            else if (content.Width > 0)
             {
                 TextRenderer.DrawText(
                     g, this.Text, this.Font, content, text,

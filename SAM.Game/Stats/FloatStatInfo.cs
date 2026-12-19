@@ -43,5 +43,7 @@ namespace SAM.Game.Stats
         }
 
         public override bool IsModified => this.FloatValue.Equals(this.OriginalValue) == false;
+
+        public override void Revert() => this.FloatValue = this.OriginalValue;
     }
 }

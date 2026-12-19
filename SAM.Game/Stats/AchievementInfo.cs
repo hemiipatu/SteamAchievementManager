@@ -29,6 +29,10 @@ namespace SAM.Game.Stats
     {
         public string Id;
         public bool IsAchieved;
+
+        // The state ticked in the list, kept here so it survives the filters rebuilding the list.
+        // It differs from IsAchieved while a change is waiting for Commit changes.
+        public bool Wanted;
         public DateTime? UnlockTime;
         public int Permission;
         public int GroupId;
