@@ -77,6 +77,7 @@ For detailed installation, verification, updating and uninstallation steps, see 
 | Undo everything for a game | **Reset** (achievements and/or statistics; asks to confirm) |
 | Reload a game from Steam | Refresh button (↻) in the game window |
 | Schedule unlocks | The **Schedule** tab in the game window (see [Scheduling Achievements](#scheduling-achievements)) |
+| See all schedules | The **Schedules** button (clock) in the picker lists every schedule, with the queue (see [The Schedules window](#the-schedules-window)) |
 | Change the theme | Palette button at the top of either window |
 
 ### Scheduling Achievements
@@ -85,7 +86,7 @@ Scheduling unlocks a game's achievements at the same pace as another player.
 
 1. Open a game and select the **Schedule** tab, beside **Achievements** and **Statistics**. It opens once the game's achievements have loaded and there are no uncommitted changes.
 2. Enter a Steam Community or Steam Hunters profile URL (`/id/...` or `/profiles/...`) and choose **Load player**. Check the player's name and Steam ID shown under the list; Steam Hunters vanity URLs are resolved as Steam Community vanity URLs. No Steam Web API key is needed, but Steam must be able to retrieve the player's achievements. To find a player, choose **Find players**: it opens the Steam Hunters list of players who completed the game in your browser.
-3. Review the scheduled and skipped achievements, then choose **Start / resume**, or **Save paused** to keep it without starting it (it doesn't resume by itself until you choose **Start / resume**). **Pause** stops it and **Delete schedule** removes it.
+3. Review the scheduled and skipped achievements, then choose **Start / resume**, or **Save paused** to keep it without starting it (it doesn't resume by itself until you choose **Start / resume**). **Pause** stops it and **Delete schedule** removes it. If another schedule is already running, a new one waits in the queue by default (see [Queue or run several at once](#queue-or-run-several-at-once)).
 
 ![The Schedule tab with a player loaded: five achievements to unlock at that player's pace, long gaps shortened to a 10-minute break, the already unlocked ones skipped, and the player's name and Steam ID](docs/images/schedule-preview.png)
 
@@ -104,6 +105,36 @@ A started schedule runs until it is paused, deleted, completed, or stopped by a 
 - A running schedule keeps going while you use the **Achievements** or **Statistics** tab; achievements it unlocks are ticked there as they happen.
 - Closing the game window or SAM saves progress. Starting SAM reopens the game window for every schedule that was still running, and the schedule resumes. Time while SAM is closed does not count towards the wait.
 - A schedule stopped by **Pause** or a Steam error must be resumed manually.
+- Each game has one window: opening a game that is already open brings its window to the front.
+
+#### The Schedules window
+
+The **Schedules** button (clock) in the picker opens a list of every schedule for your Steam account: the game, the
+player it follows, its state, how far it has got and when the next achievement unlocks. It refreshes every two seconds.
+
+![The Schedules window: Ashen Orchard running as the queue's schedule, two games queued behind it, one running alongside, one paused and one complete](docs/images/schedules.png)
+
+- **Start / resume**, **Pause** and **Delete** work on the selected schedule, as in its game's **Schedule** tab. A schedule whose game window is open is changed there; otherwise SAM changes its file and opens the game window when it should run.
+- **Open game** opens (or brings forward) the game's window. Double-clicking a row does the same.
+- **Next unlock** is worked out from the progress saved every 30 seconds, so it can be up to half a minute out.
+
+#### Queue or run several at once
+
+The chips at the top of the **Schedules** window choose what happens when you start a schedule while another is running:
+
+| Setting | Starting another schedule |
+| :--- | :--- |
+| **One at a time** (default) | Puts it in the **queue**, so unlocks follow one game like a single player |
+| **Several at once** | Runs it alongside the others |
+| **Ask each time** | Asks whether to **Queue it** or **Run alongside** |
+
+- The queue runs one schedule at a time (marked **Now**). When it completes or is deleted, the first queued one starts by itself, opening its game window, and its first achievement unlocks right away.
+- Schedules run **alongside** sit outside the queue: they don't hold it up, and finishing them doesn't move it on.
+- **Pausing** the queue's schedule, or a Steam error, holds the queue until it's resumed. **Pausing** a queued schedule takes it out of the queue.
+- Queued games have **Run now**, **Run alongside**, **Move up** and **Move down**. **Run now** takes the queue's place and puts the queue's schedule back at number 1, paused where it left off. **Move up** on number 1 does the same, after asking; **Move down** on the queue's schedule swaps it with number 1.
+- Switching to **Several at once** starts the whole queue alongside. Switching back to **One at a time** leaves running schedules running; only new starts are queued.
+- When a schedule completes, its game window starts the next queued one, even with the library closed. The library and the **Schedules** window also start it if that was missed (for example, the window was closed at that moment).
+- The setting and the queue are kept per Steam account in `data\schedules\<account>.queue.xml`.
 
 ## 🏗️ Architecture Diagram
 
@@ -116,7 +147,7 @@ Downloads the game list (cached in cache\games.xml; reused when unchanged or off
         ↓
 Keeps the games your Steam account owns and loads their logos (cache\logos)
         ↓
-Reopens the game window for any schedule left running
+Reopens the game window for any schedule left running, and starts the next queued one if its turn has come
         ↓
 User picks a game → SAM.Picker starts SAM.Game.exe <app ID>
         ↓
@@ -142,7 +173,7 @@ SteamAchievementManager/
 │   ├── library-sort.txt                (Library order)
 │   ├── hide-completed.txt              (Hide completed games on or off)
 │   ├── hide-no-achievements.txt        (Hide games without achievements on or off)
-│   └── schedules/                      (One schedule per Steam account and game)
+│   └── schedules/                      (One schedule per Steam account and game, and each account's queue)
 └── cache/                              (Downloads - safe to delete)
     ├── games.xml                       (Game list, with games.xml.meta)
     ├── logos/                          (Game logos, and .missing notes for games Steam has none for)
@@ -159,6 +190,7 @@ To update SAM, replace the program files and keep `data/`. Files from older vers
   - Lists owned games as a fast, scrollable wall of logos, with a letter tile for any game whose art can't be loaded
   - Filters by name and type, hides completed games, and adds games by app ID
   - Resumes schedules that were running when SAM closed
+  - Shows every schedule and the queue in the **Schedules** window
 - **Best for:** Starting SAM and choosing a game
 
 ### 2. **SAM.Game.exe** - Achievements and Statistics
@@ -166,7 +198,8 @@ To update SAM, replace the program files and keep `data/`. Files from older vers
 - **Features:**
   - Locks, unlocks and filters achievements; edits statistics
   - Commits, refreshes and resets through Steam
-  - Hosts the achievement scheduler
+  - Hosts the achievement scheduler, and starts the next queued schedule when one finishes
+  - One window per game: opening it again brings the open window forward
 - **Best for:** Working on one game (started by the picker)
 
 ### 3. **SAM.API** - Steam Client Wrapper

@@ -103,8 +103,8 @@ namespace SAM.Game
             this._Client = client;
             this._AccountId = client.SteamUser.GetSteamId();
             this._Definitions = definitions.ToList();
-            this._Path = GetSchedulePath(this._AccountId, gameId);
-            this._Mutex = new Mutex(false, GetMutexName(this._AccountId, gameId));
+            this._Path = ScheduleFiles.PathOf(this._AccountId, gameId);
+            this._Mutex = new Mutex(false, ScheduleFiles.ScheduleMutexName(this._AccountId, gameId));
 
             this.Font = Theme.MakeFont(9f);
 
@@ -329,30 +329,16 @@ namespace SAM.Game
             };
         }
 
-        public static string GetSchedulePath(ulong accountId, long gameId) => Path.Combine(
-            SAM.UI.AppPaths.Schedules, $"{accountId}_{gameId}.xml");
-
-        // Also used by the picker to tell whether a schedule is already running.
-        public static string GetMutexName(ulong accountId, long gameId) => $"Local\\SAM_Schedule_{accountId}_{gameId}";
-
         public static bool HasAutoResumeSchedule(ulong accountId, long gameId)
         {
             try
             {
-                return LoadFile(GetSchedulePath(accountId, gameId))?.ShouldAutoResume() == true;
+                return ScheduleFiles.Load(ScheduleFiles.PathOf(accountId, gameId))?.ShouldAutoResume() == true;
             }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidOperationException || ex is XmlException)
+            catch (Exception ex) when (ScheduleFiles.IsFileProblem(ex))
             {
                 return false;
             }
-        }
-
-        private static AchievementSchedule LoadFile(string path)
-        {
-            if (!File.Exists(path)) return null;
-            using var stream = File.OpenRead(path);
-            using var reader = XmlReader.Create(stream, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null });
-            return (AchievementSchedule)new XmlSerializer(typeof(AchievementSchedule)).Deserialize(reader);
         }
 
         // Takes the per-account/game lock and loads any saved schedule. Returns false when the
@@ -363,7 +349,8 @@ namespace SAM.Game
         {
             try
             {
-                this._HasLock = this._Mutex.WaitOne(0);
+                // The Schedules window takes the lock for a moment while it edits a schedule.
+                this._HasLock = this._Mutex.WaitOne(TimeSpan.FromSeconds(2));
             }
             catch (AbandonedMutexException)
             {
@@ -377,16 +364,19 @@ namespace SAM.Game
 
             try
             {
-                this._Schedule = LoadFile(this._Path);
+                this._Schedule = ScheduleFiles.Load(this._Path);
                 if (this._Schedule != null)
                 {
                     this.ValidateSchedule();
                     this._Persisted = true;
                     this.LoadSettingsFromSchedule();
                     string source = ScheduleSource.Describe(this._Schedule.SourceName, this._Schedule.SourceId);
-                    this._Status.Text = this._Schedule.ShouldAutoResume()
-                        ? $"Saved schedule loaded. Source: {source}."
-                        : $"Saved schedule loaded paused. Source: {source}. Review it before resuming.";
+                    int queued = ScheduleControl.ReadQueue(this._AccountId).PositionOf(this._GameId);
+                    this._Status.Text = queued > 0
+                        ? $"Saved schedule loaded. Source: {source}. Queued: number {queued}; it starts when the schedules ahead of it finish."
+                        : this._Schedule.ShouldAutoResume()
+                            ? $"Saved schedule loaded. Source: {source}."
+                            : $"Saved schedule loaded paused. Source: {source}. Review it before resuming.";
                     this.RefreshList();
                 }
             }
@@ -1088,15 +1078,7 @@ namespace SAM.Game
         {
             try
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(this._Path));
-                string temporary = this._Path + ".tmp";
-                using (var stream = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None))
-                {
-                    new XmlSerializer(typeof(AchievementSchedule)).Serialize(stream, this._Schedule);
-                    stream.Flush(true);
-                }
-                if (File.Exists(this._Path)) File.Replace(temporary, this._Path, null);
-                else File.Move(temporary, this._Path);
+                ScheduleFiles.Write(this._Path, this._Schedule);
                 this._Persisted = true;
                 this._NeedsSave = false;
                 this._NextCheckpointSave = DateTime.UtcNow + CheckpointSaveInterval;
@@ -1132,7 +1114,97 @@ namespace SAM.Game
                 "It keeps running when this window is closed, and resumes automatically when SAM is reopened, until you pause or delete it. " +
                 "Automated unlocks may violate leaderboard rules.",
                 "Confirm schedule", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
-            this.StartRunning();
+
+            StartDecision decision;
+            try
+            {
+                decision = ScheduleControl.DecideStart(this._AccountId, this._GameId, this.AskQueueOrAlongside);
+            }
+            catch (Exception ex) when (ex is TimeoutException || ScheduleFiles.IsFileProblem(ex))
+            {
+                this.ShowMessage("Could not check the schedule queue: " + ex.Message, "Schedule error",
+                    MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+
+            switch (decision)
+            {
+                case StartDecision.RunInQueue:
+                case StartDecision.RunAlongside:
+                    this.StartRunning();
+                    break;
+                case StartDecision.Queued:
+                    this.ShowQueued();
+                    break;
+            }
+        }
+
+        // QueueMode.Ask: another schedule is running, so the user chooses.
+        private StartChoice AskQueueOrAlongside()
+        {
+            var result = this.FindForm() is { Visible: true } owner
+                ? SAM.UI.ThemedMessageBox.Show(owner,
+                    "Another schedule is running. Queue this one to start when the schedules ahead of it finish, or run it alongside now?",
+                    "Start schedule",
+                    new[] { ("Queue it", DialogResult.Yes), ("Run alongside", DialogResult.No), ("Cancel", DialogResult.Cancel) },
+                    DialogResult.Cancel, MessageBoxIcon.Question)
+                : DialogResult.Cancel;
+            return result switch
+            {
+                DialogResult.Yes => StartChoice.Queue,
+                DialogResult.No => StartChoice.RunAlongside,
+                _ => StartChoice.Cancel,
+            };
+        }
+
+        // Saved paused, so the queue can start it later.
+        private void ShowQueued()
+        {
+            this._Schedule.Active = false;
+            if (!this.Save())
+            {
+                return;
+            }
+            int position = ScheduleControl.ReadQueue(this._AccountId).PositionOf(this._GameId);
+            this._Status.Text = position > 0
+                ? $"Queued: number {position}. It starts when the schedules ahead of it finish; Schedules in the library can run it now."
+                : "Queued. It starts when the schedules ahead of it finish.";
+            this.UpdateButtons();
+        }
+
+        // A request from the Schedules window (or another game window moving the queue on).
+        public void RunCommand(string command)
+        {
+            switch (command)
+            {
+                case ScheduleControl.StartCommand:
+                    if (this._Schedule != null && !this._Running && !this._WaitingForStore && !this._NeedsRestart &&
+                        this._Schedule.Position < this._Schedule.Items.Count)
+                    {
+                        this.StartRunning();
+                    }
+                    break;
+                case ScheduleControl.PauseCommand:
+                    if (this._Running)
+                    {
+                        this.OnPause(this, EventArgs.Empty);
+                    }
+                    else if (this._Schedule != null && this._Schedule.Active && this._Persisted)
+                    {
+                        this._Schedule.Active = false;
+                        this.Save();
+                        this.UpdateButtons();
+                    }
+                    break;
+                case ScheduleControl.DeleteCommand:
+                    if (this._Schedule != null && !this._WaitingForStore)
+                    {
+                        this._Running = false;
+                        this._Clock.Stop();
+                        this.DeleteNow();
+                    }
+                    break;
+            }
         }
 
         private void StartRunning()
@@ -1171,7 +1243,12 @@ namespace SAM.Game
             this._Clock.Stop();
             this._Running = false;
             this._Schedule.Active = false;
-            if (this.Save()) this._Status.Text = "Schedule paused. It will not resume automatically.";
+            if (this.Save())
+            {
+                this._Status.Text = ScheduleControl.ReadQueue(this._AccountId).Running == this._GameId
+                    ? "Schedule paused. It will not resume automatically, and the queued schedules wait until it does."
+                    : "Schedule paused. It will not resume automatically.";
+            }
             this.UpdateButtons();
         }
 
@@ -1270,6 +1347,7 @@ namespace SAM.Game
             {
                 this._Running = false;
                 this._Status.Text = "Schedule completed.";
+                this.MoveQueueOn();
             }
             else
             {
@@ -1296,6 +1374,11 @@ namespace SAM.Game
         {
             if (this.ShowMessage("Delete this schedule? Already unlocked achievements will not be changed.",
                 "Delete schedule", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+            this.DeleteNow();
+        }
+
+        private void DeleteNow()
+        {
             try
             {
                 if (this._Persisted) File.Delete(this._Path);
@@ -1310,6 +1393,21 @@ namespace SAM.Game
             {
                 this.ShowMessage("Could not delete the schedule: " + ex.Message, "Schedule error",
                     MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+            this.MoveQueueOn();
+        }
+
+        // This schedule is finished with (completed or deleted): the next queued one starts.
+        private void MoveQueueOn()
+        {
+            try
+            {
+                ScheduleControl.Finished(this._AccountId, this._GameId);
+            }
+            catch (Exception ex) when (ex is TimeoutException || ScheduleFiles.IsFileProblem(ex))
+            {
+                this._Status.Text += " The next queued schedule could not be started: " + ex.Message;
             }
         }
 

@@ -411,6 +411,11 @@ namespace SAM.Picker
             };
             this.FormClosed += (sender, e) => sortFlyout?.Dispose();
 
+            // --- Schedules: every saved schedule and the queue
+            var schedulesButton = CreateIconButton(Glyph.Schedule, "Schedules");
+            tips.SetToolTip(schedulesButton, "Schedules");
+            schedulesButton.Click += (sender, e) => this.ShowSchedules();
+
             // --- Refresh (spins while the library reloads) and Theme
             var refreshButton = CreateIconButton(Glyph.Refresh, "Refresh");
             var themeButton = CreateIconButton(Glyph.Palette, "Theme");
@@ -444,7 +449,7 @@ namespace SAM.Picker
                 Margin = Padding.Empty,
                 Anchor = AnchorStyles.Right,
             };
-            actions.Controls.AddRange(new Control[] { sortButton, refreshButton, themeButton });
+            actions.Controls.AddRange(new Control[] { schedulesButton, sortButton, refreshButton, themeButton });
 
             // --- Header grid: title on its own row; chips | search | actions on the next.
             var header = new TableLayoutPanel
