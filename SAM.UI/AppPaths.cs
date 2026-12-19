@@ -24,6 +24,8 @@ namespace SAM.UI
 
         public static string HideNoAchievementsSetting => Path.Combine(Data, "hide-no-achievements.txt");
 
+        public static string GroupBySetSetting => Path.Combine(Data, "group-by-dlc.txt");
+
         public static string GameListCache => Path.Combine(Root, "cache", "games.xml");
 
         // Where earlier builds saved data: the per-user AppData folder, and before the data

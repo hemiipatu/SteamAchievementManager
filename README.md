@@ -72,6 +72,7 @@ For detailed installation, verification, updating and uninstallation steps, see 
 | Reload your library | Refresh button (↻) in the picker |
 | Lock or unlock achievements | Tick them, or use the **Lock all**, **Invert** or **Unlock all** buttons (they apply to the achievements shown), then **Commit changes** |
 | Show only some achievements | The **All**, **Locked** and **Unlocked** chips, or type in **Filter achievements** (matches names, API names and descriptions) |
+| Group achievements by DLC | The **By DLC** chip (shown for games whose achievements Steam splits into sets) lists the base game first, then each DLC under its own heading with its progress, as the Steam library does. SAM remembers the choice. Achievements in DLC you don't own, and archived ones, show **Can't be unlocked**: Steam refuses them, so SAM leaves them locked and the schedule skips them |
 | Edit statistics | Open **Statistics**, tick the confirmation box, edit values, then **Commit changes** |
 | Undo everything for a game | **Reset** (achievements and/or statistics; asks to confirm) |
 | Reload a game from Steam | Refresh button (↻) in the game window |
@@ -92,7 +93,7 @@ Scheduling unlocks a game's achievements at the same pace as another player.
 #### Timing
 
 - The first achievement unlocks immediately. Later ones follow the source player's intervals, including time spent on skipped achievements.
-- Achievements that are already unlocked, protected, or have no recorded unlock time are skipped. Simultaneous unlocks are ordered by achievement ID.
+- Achievements that are already unlocked, protected, in DLC you don't own, archived, or have no recorded unlock time are skipped. Simultaneous unlocks are ordered by achievement ID.
 - Under **Wait adjustment**, gaps longer than a threshold (default 6 hours) can be replaced with a short break (default 10 minutes), and all other waits can be sped up by a multiplier. Adjusted waits show the original in brackets, and a summary line shows the total wait (and the unadjusted total) and the longest single wait.
 - While paused, double-click an achievement to edit its wait (at least 5 seconds; the first may be 0). Edited waits override the break and speed settings and are marked "edited". **Reset to automatic** or **Reset edited waits** restores them. Unlocked achievements and the order cannot be edited.
 - Click a column header to sort; click again to reverse. Skipped entries stay at the bottom.
