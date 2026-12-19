@@ -42,6 +42,15 @@ namespace SAM.Screenshots
                 body = Encoding.UTF8.GetBytes(GameList());
                 type = "text/xml";
             }
+            else if (uri.Host == "steamcommunity.com" &&
+                     uri.AbsolutePath.TrimEnd('/') == "/profiles/" + DemoData.SourcePlayer.ToString(CultureInfo.InvariantCulture))
+            {
+                body = Encoding.UTF8.GetBytes(
+                    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<profile><steamID64>" +
+                    DemoData.SourcePlayer.ToString(CultureInfo.InvariantCulture) + "</steamID64><steamID><![CDATA[" +
+                    DemoData.SourcePlayerName + "]]></steamID></profile>\n");
+                type = "text/xml";
+            }
             else if (Capsule.Match(Uri.UnescapeDataString(uri.AbsolutePath)) is { Success: true } capsule)
             {
                 var game = DemoData.Find(uint.Parse(capsule.Groups[1].Value, CultureInfo.InvariantCulture));

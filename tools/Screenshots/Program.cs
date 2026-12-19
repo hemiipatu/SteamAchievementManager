@@ -80,12 +80,15 @@ namespace SAM.Screenshots
             var picker = new GamePicker(client) { StartPosition = FormStartPosition.Manual, Location = new Point(40, 40) };
             picker.Show();
             await WaitUntil(() => PickerIdle(picker), "the library to load");
+            // Show the games without achievements (hidden by default) so their badge is in the picture.
+            Find<ModernButton>(picker, b => b.Text == "Hide no achievements").PerformClick();
             Field<GameGrid>(picker, "_GameGrid").Focus();
             await Settle();
             Save(WindowCapture.Capture(picker), "games-list.png");
 
-            // Hide completed, sorted by completion, with the sort menu open
+            // Hide completed and Hide no achievements, sorted by completion, with the sort menu open
             Find<ModernButton>(picker, b => b.Text == "Hide completed").PerformClick();
+            Find<ModernButton>(picker, b => b.Text == "Hide no achievements").PerformClick();
             await ChooseSort(picker, LibrarySort.ProgressDescending);
             Find<ModernButton>(picker, b => b.Glyph == Glyph.Sort).PerformClick();
             await Settle();
@@ -94,6 +97,7 @@ namespace SAM.Screenshots
             flyout.HideFlyout();
             await Settle();
             Find<ModernButton>(picker, b => b.Text == "Hide completed").PerformClick();
+            Find<ModernButton>(picker, b => b.Text == "Hide no achievements").PerformClick();
             await ChooseSort(picker, LibrarySort.NameAscending);
             await WaitUntil(() => PickerIdle(picker), "the library's art");
 

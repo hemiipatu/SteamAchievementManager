@@ -22,6 +22,10 @@ namespace SAM.Game
         public long GameId { get; set; }
         public ulong AccountId { get; set; }
         public ulong SourceId { get; set; }
+
+        // The source player's profile name when the schedule was made, for display only.
+        // Files saved before it existed, or when the name couldn't be read, have none.
+        public string SourceName { get; set; }
         public int Position { get; set; }
         public long ElapsedTicks { get; set; }
 
@@ -104,6 +108,39 @@ namespace SAM.Game
         }
 
         public bool ShouldAutoResume() => this.Active && this.Items != null && this.Position < this.Items.Count;
+    }
+
+    // How the source player is shown: their profile name with the Steam ID, or the Steam ID alone.
+    internal static class ScheduleSource
+    {
+        public const int MaxNameLength = 64;
+
+        // A profile name fit to show: control characters removed, spaces trimmed, cut to
+        // MaxNameLength. Null when nothing is left.
+        public static string CleanName(string name)
+        {
+            if (name == null)
+            {
+                return null;
+            }
+            var cleaned = new string(name.Where(c => !char.IsControl(c)).ToArray()).Trim();
+            if (cleaned.Length > MaxNameLength)
+            {
+                int length = MaxNameLength;
+                if (char.IsHighSurrogate(cleaned[length - 1]))
+                {
+                    length--;
+                }
+                cleaned = cleaned.Substring(0, length).TrimEnd();
+            }
+            return cleaned.Length == 0 ? null : cleaned;
+        }
+
+        public static string Describe(string name, ulong steamId)
+        {
+            string cleaned = CleanName(name);
+            return cleaned == null ? $"Steam ID {steamId}" : $"{cleaned} (Steam ID {steamId})";
+        }
     }
 
     public sealed class ScheduleSummary

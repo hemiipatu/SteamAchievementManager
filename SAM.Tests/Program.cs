@@ -70,6 +70,8 @@ internal static class Program
         StatsMessageTests();
         Console.WriteLine("Stats message tests passed.");
 
+        ScheduleSourceTests();
+        Console.WriteLine("Schedule source tests passed.");
         AchievementSetTests();
         Console.WriteLine("Achievement set tests passed.");
     }
@@ -337,6 +339,30 @@ internal static class Program
         Check(!legacy.Contains("<Active>"), "legacy fixture has no Active element");
         var old = (AchievementSchedule)serializer.Deserialize(new StringReader(legacy));
         Check(!old.Active && !old.ShouldAutoResume() && old.Position == 1, "legacy file loads paused");
+
+        // Saved paused: kept, but not resumed when SAM starts.
+        var savedPaused = RoundTrip(new AchievementSchedule { Position = 0, Active = false, Items = items }, out _);
+        Check(!savedPaused.Active && !savedPaused.ShouldAutoResume() && savedPaused.Position == 0, "saved paused schedule does not resume");
+
+        // The source player's name is kept; files without one load with none.
+        var named = RoundTrip(new AchievementSchedule { SourceId = 76561197960287930, SourceName = "Rabscuttle", Items = items }, out string namedXml);
+        Check(named.SourceName == "Rabscuttle", "source name round trip");
+        Check(!xml.Contains("<SourceName"), "no source name element when there is none");
+        Check(RoundTrip(new AchievementSchedule { Items = items }, out _).SourceName == null, "file without a source name loads without one");
+        Check(namedXml.Contains("<SourceName>Rabscuttle</SourceName>"), "source name saved");
+    }
+
+    private static void ScheduleSourceTests()
+    {
+        Check(ScheduleSource.Describe("Rabscuttle", 76561197960287930) == "Rabscuttle (Steam ID 76561197960287930)", "name and Steam ID");
+        Check(ScheduleSource.Describe(null, 76561197960287930) == "Steam ID 76561197960287930", "Steam ID alone without a name");
+        Check(ScheduleSource.Describe("   ", 1) == "Steam ID 1", "blank name is no name");
+        Check(ScheduleSource.CleanName("  Ab\u0007c\r\n ") == "Abc", "control characters and spaces removed");
+        Check(ScheduleSource.CleanName(new string('x', 100)).Length == ScheduleSource.MaxNameLength, "long names cut");
+        string emoji = new string('x', ScheduleSource.MaxNameLength - 1) + "\U0001F600";
+        string cut = ScheduleSource.CleanName(emoji);
+        Check(cut.Length == ScheduleSource.MaxNameLength - 1 && !char.IsHighSurrogate(cut[cut.Length - 1]), "a cut never splits an emoji");
+        Check(ScheduleSource.CleanName(null) == null && ScheduleSource.CleanName("") == null, "no name stays none");
     }
 
     private static void SortingTests()

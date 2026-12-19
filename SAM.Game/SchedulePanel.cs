@@ -41,6 +41,7 @@ namespace SAM.Game
         private readonly ModernButton _FindPlayers = new() { Text = "Find players", Kind = ButtonKind.Secondary };
         private readonly Motion _LoadReveal;
         private readonly ModernButton _Start = new() { Text = "Start / resume", Kind = ButtonKind.Primary };
+        private readonly ModernButton _SavePaused = new() { Text = "Save paused", Kind = ButtonKind.Secondary };
         private readonly ModernButton _Pause = new() { Text = "Pause", Kind = ButtonKind.Secondary };
         private readonly ModernButton _Delete = new() { Text = "Delete schedule", Kind = ButtonKind.Danger };
         private readonly ModernButton _ResetEdits = new() { Text = "Reset edited waits", Kind = ButtonKind.Danger };
@@ -73,6 +74,7 @@ namespace SAM.Game
         private static int ListIconSize => Theme.S(28);
         private AchievementSchedule _Schedule;
         private ulong _RequestedUser;
+        private string _RequestedName;
         private DateTime _RequestDeadline;
         private DateTime _StoreDeadline;
         private static readonly TimeSpan CheckpointSaveInterval = TimeSpan.FromSeconds(30);
@@ -206,7 +208,7 @@ namespace SAM.Game
                 // Padding only applies to docked children, so place the row inside it ourselves.
                 Location = new Point(actions.Padding.Left, actions.Padding.Top),
             };
-            var actionButtons = new[] { this._Start, this._Pause, this._ResetEdits, this._Delete };
+            var actionButtons = new[] { this._Start, this._SavePaused, this._Pause, this._ResetEdits, this._Delete };
             for (int i = 0; i < actionButtons.Length; i++)
             {
                 actionButtons[i].Margin = new Padding(i == 0 ? 0 : Theme.S(8), 0, 0, 0);
@@ -288,6 +290,7 @@ namespace SAM.Game
             this._Load.Click += this.OnLoadPlayer;
             this._FindPlayers.Click += this.OnFindPlayers;
             this._Start.Click += this.OnStart;
+            this._SavePaused.Click += this.OnSavePaused;
             this._Pause.Click += this.OnPause;
             this._Delete.Click += this.OnDelete;
             this._ResetEdits.Click += this.OnResetEdits;
@@ -380,9 +383,10 @@ namespace SAM.Game
                     this.ValidateSchedule();
                     this._Persisted = true;
                     this.LoadSettingsFromSchedule();
+                    string source = ScheduleSource.Describe(this._Schedule.SourceName, this._Schedule.SourceId);
                     this._Status.Text = this._Schedule.ShouldAutoResume()
-                        ? "Saved schedule loaded."
-                        : "Saved schedule loaded paused. Review it before resuming.";
+                        ? $"Saved schedule loaded. Source: {source}."
+                        : $"Saved schedule loaded paused. Source: {source}. Review it before resuming.";
                     this.RefreshList();
                 }
             }
@@ -437,7 +441,8 @@ namespace SAM.Game
 
         private static bool IsSteamId(ulong id) => (id >> 32) == 0x01100001 && (uint)id != 0;
 
-        private static async Task<ulong> ResolveProfile(string text)
+        // The player's 64-bit Steam ID and, if Steam Community gives it, their profile name.
+        private static async Task<(ulong Id, string Name)> ResolveProfile(string text)
         {
             if (!Uri.TryCreate(text.Trim(), UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps ||
                 !uri.IsDefaultPort || !string.IsNullOrEmpty(uri.UserInfo) ||
@@ -459,7 +464,7 @@ namespace SAM.Game
                 {
                     throw new ArgumentException("The profile does not contain a valid 64-bit Steam ID.");
                 }
-                return numericId;
+                return (numericId, await TryGetProfileName(numericId));
             }
             if (!parts[0].Equals("id", StringComparison.OrdinalIgnoreCase) ||
                 identifier.Length == 0 || identifier.Any(c => !char.IsLetterOrDigit(c) && c != '_' && c != '-'))
@@ -467,18 +472,40 @@ namespace SAM.Game
                 throw new ArgumentException("The profile identifier is invalid.");
             }
 
-            string xml = await Http.Client.GetStringAsync(
+            var document = await LoadProfileXml(
                 new Uri("https://steamcommunity.com/id/" + Uri.EscapeDataString(identifier) + "/?xml=1"));
-            using var reader = XmlReader.Create(new StringReader(xml),
-                new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null });
-            var document = new XmlDocument { XmlResolver = null };
-            document.Load(reader);
             string value = document.DocumentElement?.SelectSingleNode("steamID64")?.InnerText;
             if (!ulong.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out numericId) || !IsSteamId(numericId))
             {
                 throw new InvalidOperationException("Steam could not resolve this profile. Use its Steam Community profile URL instead.");
             }
-            return numericId;
+            return (numericId, ScheduleSource.CleanName(document.DocumentElement?.SelectSingleNode("steamID")?.InnerText));
+        }
+
+        private static async Task<XmlDocument> LoadProfileXml(Uri uri)
+        {
+            string xml = await Http.Client.GetStringAsync(uri);
+            using var reader = XmlReader.Create(new StringReader(xml),
+                new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null });
+            var document = new XmlDocument { XmlResolver = null };
+            document.Load(reader);
+            return document;
+        }
+
+        // The profile name for a numeric profile URL. Only for display, so any failure just
+        // leaves the name out.
+        private static async Task<string> TryGetProfileName(ulong steamId)
+        {
+            try
+            {
+                var document = await LoadProfileXml(new Uri(
+                    "https://steamcommunity.com/profiles/" + steamId.ToString(CultureInfo.InvariantCulture) + "/?xml=1"));
+                return ScheduleSource.CleanName(document.DocumentElement?.SelectSingleNode("steamID")?.InnerText);
+            }
+            catch (Exception ex) when (ex is HttpRequestException || ex is TaskCanceledException || ex is XmlException)
+            {
+                return null;
+            }
         }
 
         private async void OnLoadPlayer(object sender, EventArgs e)
@@ -488,7 +515,7 @@ namespace SAM.Game
             try
             {
                 this._Status.Text = "Resolving player...";
-                ulong id = await ResolveProfile(this._Profile.Text);
+                var (id, name) = await ResolveProfile(this._Profile.Text);
                 if (this.IsDisposed || this.Disposing)
                 {
                     return;
@@ -498,13 +525,14 @@ namespace SAM.Game
                     throw new ArgumentException("Choose another player's profile.");
                 }
                 this._RequestedUser = id;
+                this._RequestedName = name;
                 this._RequestDeadline = DateTime.UtcNow.AddSeconds(30);
                 if (this._Client.SteamUserStats.RequestUserStats(id) == API.CallHandle.Invalid)
                 {
                     this._RequestedUser = 0;
                     throw new InvalidOperationException("Steam rejected the request for this player's statistics.");
                 }
-                this._Status.Text = $"Requesting achievements for Steam ID {id}...";
+                this._Status.Text = $"Requesting achievements for {ScheduleSource.Describe(name, id)}...";
             }
             catch (Exception ex) when (ex is ArgumentException || ex is HttpRequestException || ex is TaskCanceledException ||
                                        ex is XmlException || ex is InvalidOperationException)
@@ -532,7 +560,9 @@ namespace SAM.Game
                 return;
             }
             ulong source = this._RequestedUser;
+            string sourceName = this._RequestedName;
             this._RequestedUser = 0;
+            this._RequestedName = null;
             if (result.Result != 1)
             {
                 this._Status.Text = "Steam could not retrieve the player's achievements.";
@@ -570,14 +600,14 @@ namespace SAM.Game
             items = ScheduleTiming.Order(items);
             this._Schedule = items.Count == 0 ? null : new AchievementSchedule
             {
-                GameId = this._GameId, AccountId = this._AccountId, SourceId = source, Items = items,
+                GameId = this._GameId, AccountId = this._AccountId, SourceId = source, SourceName = sourceName, Items = items,
             };
             if (this._Schedule != null)
             {
                 this.ClampBreak();
                 this.ApplySettingsTo(this._Schedule);
             }
-            this._Status.Text = $"Source Steam ID {source}. Eligible: {items.Count}; already unlocked: {alreadyUnlocked}; missing time: {noTime}; protected: {protectedCount}" +
+            this._Status.Text = $"Source: {ScheduleSource.Describe(sourceName, source)}. Eligible: {items.Count}; already unlocked: {alreadyUnlocked}; missing time: {noTime}; protected: {protectedCount}" +
                 (unavailable > 0 ? $"; DLC not owned or archived: {unavailable}." : ".");
             this.RefreshList();
             this.UpdateButtons();
@@ -1026,6 +1056,8 @@ namespace SAM.Game
             this._Profile.Enabled = this._Load.Enabled;
             this._Start.Enabled = !busy && !this._Running && this._Schedule != null &&
                 this._Schedule.Position < this._Schedule.Items.Count;
+            // Only a new schedule, not yet saved: Start saves it too, and Pause saves a saved one.
+            this._SavePaused.Enabled = !busy && !this._Running && this._Schedule != null && !this._Persisted;
             this._Pause.Enabled = this._Running && !this._WaitingForStore;
             this._Delete.Enabled = !busy && !this._Running && this._Schedule != null;
 
@@ -1095,7 +1127,7 @@ namespace SAM.Game
         private void OnStart(object sender, EventArgs e)
         {
             if (this.ShowMessage(
-                $"Start or resume the schedule for Steam ID {this._Schedule.SourceId}? " +
+                $"Start or resume the schedule for {ScheduleSource.Describe(this._Schedule.SourceName, this._Schedule.SourceId)}? " +
                 "Achievements will be unlocked on your account. A new schedule starts with the first eligible achievement immediately. " +
                 "It keeps running when this window is closed, and resumes automatically when SAM is reopened, until you pause or delete it. " +
                 "Automated unlocks may violate leaderboard rules.",
@@ -1115,6 +1147,22 @@ namespace SAM.Game
             this._Clock.Restart();
             this.UpdateButtons();
             this.OnTick(this, EventArgs.Empty);
+        }
+
+        // Keeps a new schedule without starting it: it is saved paused, so it neither runs now
+        // nor resumes when SAM starts, and Start / resume runs it later.
+        private void OnSavePaused(object sender, EventArgs e)
+        {
+            if (this._Schedule == null || this._Running || this._Persisted)
+            {
+                return;
+            }
+            this._Schedule.Active = false;
+            if (this.Save())
+            {
+                this._Status.Text = "Schedule saved paused. Choose Start / resume to run it.";
+            }
+            this.UpdateButtons();
         }
 
         private void OnPause(object sender, EventArgs e)

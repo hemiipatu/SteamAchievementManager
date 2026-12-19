@@ -15,13 +15,13 @@
 
 **Steam Achievement Manager (SAM)** is a lightweight, portable Windows application for managing achievements and statistics on Steam. Originally created by Rick (gibbed), this version adds a Windows 11 style interface and scheduled achievement unlocks. Nothing is installed: everything SAM saves stays inside its own folder.
 
-![The library: game logos with completion badges, letter tiles for games without art, filter chips, Hide completed, search and sorting](docs/images/games-list.png)
+![The library: game logos with completion badges, letter tiles for games without art, filter chips, Hide completed, Hide no achievements, search and sorting](docs/images/games-list.png)
 
 More screenshots, including dark mode, sorting with completed games hidden, the Schedule tab and a game without achievements, are in the [Gallery](docs/GALLERY.md).
 
 ### What It Does
 
-1. **Lists the games you own** from your Steam library, with logos (or a letter tile when Steam has none), filters, achievement completion badges, sorting (by name or by completion) and an option to hide completed games
+1. **Lists the games you own** from your Steam library, with logos (or a letter tile when Steam has none), filters, achievement completion badges, sorting (by name or by completion) and options to hide completed games and games without achievements
 2. **Locks and unlocks achievements** and edits statistics for any of those games
 3. **Schedules unlocks** at the same pace as another player's recorded unlock times
 4. **Follows the Windows theme** (or a light or dark theme you choose) with a Windows 11 style look and Fluent icons
@@ -68,9 +68,10 @@ For detailed installation, verification, updating and uninstallation steps, see 
 | Open a game not in the list | Choose **Add game**, enter its app ID and choose **Add** |
 | Sort your library | **Sort** button in the picker: Name (A to Z or Z to A), or Completion (highest or lowest first). Completion is known for games you've opened in SAM or viewed in the Steam library; the rest are listed after them |
 | Hide finished games | The **Hide completed** chip hides games with every achievement unlocked; the count under **Library** says how many are hidden. Games whose completion isn't known stay visible. SAM remembers the choice |
+| Hide games without achievements | The **Hide no achievements** chip (on until you switch it off) hides soundtracks, tools and other apps Steam lists without achievements; the count under **Library** says how many are hidden. Games SAM hasn't seen the achievements of yet stay visible. SAM remembers the choice |
 | Reload your library | Refresh button (↻) in the picker |
 | Lock or unlock achievements | Tick them, or use the **Lock all**, **Invert** or **Unlock all** buttons (they apply to the achievements shown), then **Commit changes** |
-| Show only some achievements | The **All**, **Locked** and **Unlocked** chips, or type in **Filter achievements** (matches names and descriptions) |
+| Show only some achievements | The **All**, **Locked** and **Unlocked** chips, or type in **Filter achievements** (matches names, API names and descriptions) |
 | Group achievements by DLC | The **By DLC** chip (shown for games whose achievements Steam splits into sets) lists the base game first, then each DLC under its own heading with its progress, as the Steam library does. SAM remembers the choice. Achievements in DLC you don't own, and archived ones, show **Can't be unlocked**: Steam refuses them, so SAM leaves them locked and the schedule skips them |
 | Edit statistics | Open **Statistics**, tick the confirmation box, edit values, then **Commit changes** |
 | Undo everything for a game | **Reset** (achievements and/or statistics; asks to confirm) |
@@ -83,10 +84,10 @@ For detailed installation, verification, updating and uninstallation steps, see 
 Scheduling unlocks a game's achievements at the same pace as another player.
 
 1. Open a game and select the **Schedule** tab, beside **Achievements** and **Statistics**. It opens once the game's achievements have loaded and there are no uncommitted changes.
-2. Enter a Steam Community or Steam Hunters profile URL (`/id/...` or `/profiles/...`) and choose **Load player**. Check the displayed Steam ID; Steam Hunters vanity URLs are resolved as Steam Community vanity URLs. No Steam Web API key is needed, but Steam must be able to retrieve the player's achievements. To find a player, choose **Find players**: it opens the Steam Hunters list of players who completed the game in your browser.
-3. Review the scheduled and skipped achievements, then choose **Start / resume**. **Pause** stops it and **Delete schedule** removes it.
+2. Enter a Steam Community or Steam Hunters profile URL (`/id/...` or `/profiles/...`) and choose **Load player**. Check the player's name and Steam ID shown under the list; Steam Hunters vanity URLs are resolved as Steam Community vanity URLs. No Steam Web API key is needed, but Steam must be able to retrieve the player's achievements. To find a player, choose **Find players**: it opens the Steam Hunters list of players who completed the game in your browser.
+3. Review the scheduled and skipped achievements, then choose **Start / resume**, or **Save paused** to keep it without starting it (it doesn't resume by itself until you choose **Start / resume**). **Pause** stops it and **Delete schedule** removes it.
 
-![The Schedule tab with a player loaded: five achievements to unlock at that player's pace, long gaps shortened to a 10-minute break, and the already unlocked ones skipped](docs/images/schedule-preview.png)
+![The Schedule tab with a player loaded: five achievements to unlock at that player's pace, long gaps shortened to a 10-minute break, the already unlocked ones skipped, and the player's name and Steam ID](docs/images/schedule-preview.png)
 
 #### Timing
 
@@ -140,6 +141,7 @@ SteamAchievementManager/
 │   ├── theme.txt                       (Theme choice)
 │   ├── library-sort.txt                (Library order)
 │   ├── hide-completed.txt              (Hide completed games on or off)
+│   ├── hide-no-achievements.txt        (Hide games without achievements on or off)
 │   └── schedules/                      (One schedule per Steam account and game)
 └── cache/                              (Downloads - safe to delete)
     ├── games.xml                       (Game list, with games.xml.meta)
