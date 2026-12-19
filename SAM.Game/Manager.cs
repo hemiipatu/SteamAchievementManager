@@ -288,7 +288,13 @@ namespace SAM.Game
             this._AchievementDefinitions.Clear();
             this._StatDefinitions.Clear();
 
-            var stats = kv[this._GameId.ToString(CultureInfo.InvariantCulture)]["stats"];
+            var app = kv[this._GameId.ToString(CultureInfo.InvariantCulture)];
+            this._AchievementSets = Stats.AchievementSets.Parse(
+                app,
+                (node, fallback) => GetLocalizedString(node, currentLanguage, fallback),
+                "Base game");
+
+            var stats = app["stats"];
             if (stats.Valid == false || stats.Children == null)
             {
                 noStats = true;
@@ -403,6 +409,8 @@ namespace SAM.Game
                                         IconLocked = bit["display"]["icon_gray"].AsString(""),
                                         IsHidden = bit["display"]["hidden"].AsBoolean(false),
                                         Permission = bit["permission"].AsInteger(0),
+                                        GroupId = bit["groupid"].AsInteger(0),
+                                        IsArchived = bit["archived"].AsBoolean(false),
                                     });
                                 }
                             }
@@ -418,7 +426,53 @@ namespace SAM.Game
                 }
             }
 
+            this.MarkUnavailableAchievements();
             return true;
+        }
+
+        // Achievement sets in display order (empty when the game has none); see Stats.AchievementSets.
+        private List<Stats.AchievementSet> _AchievementSets = new();
+
+        // DLC ownership, asked once per DLC app id while the window is open.
+        private readonly Dictionary<uint, bool> _OwnedDlc = new();
+
+        private bool IsDlcOwned(uint appId)
+        {
+            if (this._OwnedDlc.TryGetValue(appId, out bool owned) == false)
+            {
+                // IsSubscribedApp also counts Family Sharing and DLC that isn't downloaded.
+                owned = this._SteamClient.SteamApps008.IsSubscribedApp(appId);
+                this._OwnedDlc[appId] = owned;
+            }
+            return owned;
+        }
+
+        // Steam won't unlock archived achievements or those in a DLC set this account can't play,
+        // and refuses a whole store that asks for one, so bulk unlocks and the schedule skip them.
+        private void MarkUnavailableAchievements()
+        {
+            foreach (var def in this._AchievementDefinitions)
+            {
+                def.CanUnlock = Stats.AchievementSets.CanUnlock(def.GroupId, def.IsArchived, this._AchievementSets, this.IsDlcOwned);
+            }
+        }
+
+        // The set heading's text: name, progress, and why it can't be unlocked if so.
+        private string SetHeading(Stats.AchievementSet set)
+        {
+            var members = this._Achievements
+                .Where(info => Stats.AchievementSets.Resolve(info.GroupId, this._AchievementSets) == set.Id)
+                .ToList();
+            string text = $"{set.Name}  ·  {members.Count(info => info.IsAchieved)} of {members.Count} unlocked";
+            if (set.IsArchived == true)
+            {
+                text += "  ·  Archived";
+            }
+            else if (set.IsDlc == true && this.IsDlcOwned(set.DlcAppId) == false)
+            {
+                text += "  ·  DLC not owned";
+            }
+            return text;
         }
 
         private void OnUserStatsReceived(APITypes.UserStatsReceived param)
@@ -731,6 +785,9 @@ namespace SAM.Game
                     IconNormal = string.IsNullOrEmpty(def.IconNormal) ? null : def.IconNormal,
                     IconLocked = string.IsNullOrEmpty(def.IconLocked) ? def.IconNormal : def.IconLocked,
                     Permission = def.Permission,
+                    GroupId = def.GroupId,
+                    IsArchived = def.IsArchived,
+                    CanUnlock = def.CanUnlock,
                     Name = def.Name,
                     Description = def.Description,
                 });
@@ -762,6 +819,7 @@ namespace SAM.Game
 
             bool wantLocked = this._DisplayLockedOnlyButton.Checked == true;
             bool wantUnlocked = this._DisplayUnlockedOnlyButton.Checked == true;
+            this.UpdateGroupBySetChip();
 
             this._IsUpdatingAchievementList = true;
             this._AchievementListView.BeginUpdate();
@@ -817,8 +875,27 @@ namespace SAM.Game
                     items.Add(item);
                 }
 
-                // Alphabetical, as the old list sorted itself.
-                items.Sort((a, b) => string.Compare(a.Text, b.Text, StringComparison.CurrentCulture));
+                var headers = new Dictionary<int, string>();
+                if (this.IsGroupedBySet == true)
+                {
+                    // Base game first, then each DLC set in Steam's order; alphabetical inside a set.
+                    items = Stats.AchievementSets.GroupBySet(
+                        items,
+                        item => ((Stats.AchievementInfo)item.Tag).GroupId,
+                        item => item.Text,
+                        this._AchievementSets,
+                        out var starts);
+                    foreach (var (index, set) in starts)
+                    {
+                        headers[index] = this.SetHeading(set);
+                    }
+                }
+                else
+                {
+                    // Alphabetical, as the old list sorted itself.
+                    items.Sort((a, b) => string.Compare(a.Text, b.Text, StringComparison.CurrentCulture));
+                }
+                this._AchievementListView.SetHeaders(headers);
                 this._AchievementListView.Items.AddRange(items);
             }
             finally
@@ -1022,18 +1099,32 @@ namespace SAM.Game
             this.RefreshStats();
         }
 
-        // Bulk actions skip protected achievements (they can't be changed anyway).
+        // Bulk actions skip protected achievements (they can't be changed anyway), and leave
+        // locked the ones Steam won't unlock (archived, or in DLC this account doesn't own).
         private void SetAllAchievements(Func<bool, bool> newState)
         {
+            int skipped = 0;
             foreach (ListViewItem item in this._AchievementListView.Items)
             {
                 if (item.Tag is Stats.AchievementInfo info && (info.Permission & 3) != 0)
                 {
                     continue;
                 }
-                item.Checked = newState(item.Checked);
+                bool state = newState(item.Checked);
+                if (state == true && item.Checked == false && item.Tag is Stats.AchievementInfo locked && locked.CanUnlock == false)
+                {
+                    skipped++;
+                    continue;
+                }
+                item.Checked = state;
             }
             this._AchievementListView.Invalidate();
+            if (skipped > 0)
+            {
+                this._GameStatusLabel.Text = skipped == 1
+                    ? "Left 1 achievement locked: Steam won't unlock it (DLC not owned, or archived)."
+                    : $"Left {skipped} achievements locked: Steam won't unlock them (DLC not owned, or archived).";
+            }
             this.UpdateSubtitle();
         }
 
@@ -1185,6 +1276,25 @@ namespace SAM.Game
                     MessageBoxIcon.Error);
                 e.NewValue = e.CurrentValue;
             }
+            else if (e.NewValue == CheckState.Checked && info.IsAchieved == false && info.CanUnlock == false)
+            {
+                // Steam rejects the whole commit if it asks for one of these, so don't queue it.
+                SAM.UI.ThemedMessageBox.Show(
+                    this,
+                    info.IsArchived == true || this.IsInArchivedSet(info)
+                        ? "This achievement is archived. Steam no longer unlocks it."
+                        : "This achievement belongs to DLC this account doesn't own. Steam only unlocks it for owners of the DLC.",
+                    "Can't unlock",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Information);
+                e.NewValue = e.CurrentValue;
+            }
+        }
+
+        private bool IsInArchivedSet(Stats.AchievementInfo info)
+        {
+            int id = Stats.AchievementSets.Resolve(info.GroupId, this._AchievementSets);
+            return this._AchievementSets.Any(set => set.Id == id && set.IsArchived);
         }
 
         private void OnDisplayUncheckedOnly(object sender, EventArgs e)
