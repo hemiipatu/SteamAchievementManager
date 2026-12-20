@@ -29,6 +29,8 @@ namespace SAM.UI
         public static readonly string Sort = ((char)0xE8CB).ToString();
         public static readonly string Ascending = ((char)0xE74A).ToString();  // up arrow
         public static readonly string Descending = ((char)0xE74B).ToString(); // down arrow
+        public static readonly string ChevronDown = ((char)0xE70D).ToString();
+        public static readonly string More = ((char)0xE712).ToString(); // three dots
     }
 
     internal static class Draw
@@ -43,6 +45,32 @@ namespace SAM.UI
             path.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
             path.CloseFigure();
             return path;
+        }
+
+        // The keyboard focus ring Windows draws: a solid outer line in the text colour with a thin
+        // line in the background colour inside it, so it shows on any fill.
+        public static void FocusRing(Graphics g, Rectangle rect, int radius)
+        {
+            var p = Theme.Current;
+            var state = g.SmoothingMode;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            float outer = Math.Max(2f, Theme.S(2));
+            using (var path = RoundRect(rect, radius))
+            using (var pen = new Pen(p.Text, outer))
+            {
+                g.DrawPath(pen, path);
+            }
+            int inset = (int)Math.Ceiling(outer);
+            var inner = Rectangle.Inflate(rect, -inset, -inset);
+            if (inner.Width > 2 && inner.Height > 2)
+            {
+                using (var path = RoundRect(inner, Math.Max(1, radius - inset)))
+                using (var pen = new Pen(p.Background, 1f))
+                {
+                    g.DrawPath(pen, path);
+                }
+            }
+            g.SmoothingMode = state;
         }
 
         // Windows 11 checkbox: rounded square, accent fill with a tick when checked.
@@ -110,11 +138,32 @@ namespace SAM.UI
         private static int BoxSize => Theme.S(20);
         private static int Gap => Theme.S(10);
 
+        private string _Trailing;
+
+        // Muted text at the right edge, such as how many items the option covers.
+        [DefaultValue(null)]
+        public string Trailing
+        {
+            get => this._Trailing;
+            set
+            {
+                if (this._Trailing != value)
+                {
+                    this._Trailing = value;
+                    this.AccessibleDescription = value;
+                    this.Invalidate();
+                }
+            }
+        }
+
+        private int TrailingWidth => string.IsNullOrEmpty(this._Trailing) ? 0
+            : TextRenderer.MeasureText(this._Trailing, this.Font, Size.Empty, TextFormatFlags.NoPadding).Width + Theme.S(8);
+
         public override Size GetPreferredSize(Size proposedSize)
         {
             var text = TextRenderer.MeasureText(this.Text, this.Font, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
             return new Size(
-                this.Padding.Horizontal + BoxSize + Gap + text.Width,
+                this.Padding.Horizontal + BoxSize + Gap + text.Width + this.TrailingWidth,
                 this.Padding.Vertical + Math.Max(BoxSize, text.Height) + Theme.S(4));
         }
 
@@ -132,14 +181,16 @@ namespace SAM.UI
 
             if (this.Focused == true && this.ShowFocusCues == true)
             {
-                using (var path = Draw.RoundRect(Rectangle.Inflate(box, Theme.S(3), Theme.S(3)), Theme.S(6)))
-                using (var pen = new Pen(p.Accent, Math.Max(1.5f, Theme.S(2) * 0.75f)))
-                {
-                    g.DrawPath(pen, path);
-                }
+                Draw.FocusRing(g, Rectangle.Inflate(box, Theme.S(3), Theme.S(3)), Theme.S(6));
             }
 
-            var textRect = new Rectangle(box.Right + Gap, area.Top, Math.Max(0, area.Right - box.Right - Gap), area.Height);
+            int trailing = this.TrailingWidth;
+            if (trailing > 0)
+            {
+                TextRenderer.DrawText(g, this._Trailing, this.Font, new Rectangle(area.Right - trailing, area.Top, trailing, area.Height),
+                    this.Enabled ? p.TextMuted : p.TextDisabled, TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+            }
+            var textRect = new Rectangle(box.Right + Gap, area.Top, Math.Max(0, area.Right - box.Right - Gap - trailing), area.Height);
             TextRenderer.DrawText(g, this.Text, this.Font, textRect, this.Enabled ? this.ForeColor : p.TextDisabled,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         }
@@ -321,6 +372,22 @@ namespace SAM.UI
         [DefaultValue(false)]
         public bool ShowCheck { get; set; }
 
+        // Muted text at the right of a left-aligned row, such as a menu item's shortcut.
+        [DefaultValue(null)]
+        public string Trailing { get; set; }
+
+        // A subtle row whose text is red: a destructive menu item.
+        [DefaultValue(false)]
+        public bool DangerText { get; set; }
+
+        // A down chevron at the right: a button that opens a list of choices, like a combo box.
+        [DefaultValue(false)]
+        public bool Chevron { get; set; }
+
+        private int TrailingWidth =>
+            (string.IsNullOrEmpty(this.Trailing) ? 0 : TextRenderer.MeasureText(this.Trailing, this.Font, Size.Empty, TextFormatFlags.NoPadding).Width + Theme.S(16)) +
+            (this.Chevron ? Theme.S(28) : 0);
+
         private string _Badge;
 
         // A short extra after the text in a softer colour, such as a count on a filter chip
@@ -446,7 +513,7 @@ namespace SAM.UI
             }
 
             var text = TextRenderer.MeasureText(this.Text, this.Font, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.NoPadding);
-            int width = text.Width + Theme.S(this._Kind == ButtonKind.Chip ? 28 : 32);
+            int width = text.Width + Theme.S(this._Kind == ButtonKind.Chip ? 28 : 32) + this.TrailingWidth;
             if (this.ShowsBadge == true)
             {
                 width += Theme.S(6) + this.BadgeWidth;
@@ -554,7 +621,7 @@ namespace SAM.UI
                             : enabled && hover ? Palette.Mix(back, p.Text, 0.06)
                             : this.ShowCheck && this._Checked ? Palette.Mix(back, p.Text, 0.04)
                             : back;
-                        text = enabled ? p.Text : p.TextDisabled;
+                        text = !enabled ? p.TextDisabled : this.DangerText ? p.Danger : p.Text;
                         break;
 
                     case ButtonKind.Danger:
@@ -619,7 +686,22 @@ namespace SAM.UI
             if (this.LeftAligned == true && this.ShowsGlyph == false)
             {
                 // Rows without an icon (or without the icon font) still line up on one left edge.
-                content = new Rectangle(Theme.S(12), 0, Math.Max(0, this.Width - Theme.S(12) - (this.ShowCheck ? Theme.S(40) : Theme.S(12))), this.Height);
+                content = new Rectangle(Theme.S(12), 0, Math.Max(0, this.Width - Theme.S(12) - (this.ShowCheck ? Theme.S(40) : Theme.S(12)) - this.TrailingWidth), this.Height);
+            }
+            if (string.IsNullOrEmpty(this.Trailing) == false)
+            {
+                int width = this.TrailingWidth - (this.Chevron ? Theme.S(28) : 0);
+                TextRenderer.DrawText(g, this.Trailing, this.Font,
+                    new Rectangle(this.Width - width - (this.Chevron ? Theme.S(28) : 0), 0, width - Theme.S(12), this.Height),
+                    enabled ? p.TextMuted : p.TextDisabled,
+                    TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+            }
+            if (this.Chevron == true && Theme.HasGlyphs == true)
+            {
+                var font = Theme.SharedGlyphFont(Theme.S(12)); // shared: not disposed
+                TextRenderer.DrawText(g, SAM.UI.Glyph.ChevronDown, font, new Rectangle(this.Width - Theme.S(28), 0, Theme.S(16), this.Height),
+                    enabled ? p.TextMuted : p.TextDisabled,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
             }
             if (this.ShowsGlyph == true)
             {
@@ -693,40 +775,8 @@ namespace SAM.UI
 
             if (this.Focused == true && this.ShowFocusCues == true)
             {
-                var ring = Rectangle.Inflate(bounds, -Theme.S(2), -Theme.S(2));
-                using (var path = Draw.RoundRect(ring, Math.Max(Theme.S(3), radius - Theme.S(2))))
-                using (var pen = new Pen(p.Accent, Math.Max(1.5f, Theme.S(2) * 0.75f)))
-                {
-                    g.DrawPath(pen, path);
-                }
+                Draw.FocusRing(g, Rectangle.Inflate(bounds, -Theme.S(1), -Theme.S(1)), Math.Max(Theme.S(3), radius));
             }
-        }
-    }
-
-    // A rounded panel for grouping related controls on the window background.
-    internal class CardPanel : Panel
-    {
-        public CardPanel()
-        {
-            this.DoubleBuffered = true;
-            this.ResizeRedraw = true;
-            this.Padding = new Padding(Theme.S(12));
-        }
-
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            var p = Theme.Current;
-            var g = e.Graphics;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            var bounds = new Rectangle(0, 0, this.Width - 1, this.Height - 1);
-            using (var path = Draw.RoundRect(bounds, Theme.S(6)))
-            using (var brush = new SolidBrush(p.Surface))
-            using (var pen = new Pen(p.Border))
-            {
-                g.FillPath(brush, path);
-                g.DrawPath(pen, path);
-            }
-            base.OnPaint(e);
         }
     }
 
@@ -735,6 +785,7 @@ namespace SAM.UI
     internal sealed class PivotBar : Control
     {
         private readonly string[] _Items;
+        private readonly string[] _Badges;
         private Rectangle[] _Rects = new Rectangle[0];
         private int _Selected;
         private int _Hover = -1;
@@ -744,6 +795,8 @@ namespace SAM.UI
         public PivotBar(params string[] items)
         {
             this._Items = items;
+            this._Badges = new string[items.Length];
+            this.AccessibleRole = AccessibleRole.PageTabList;
             this.SetStyle(
                 ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
                 ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw |
@@ -765,12 +818,124 @@ namespace SAM.UI
                 this._Selected = value;
                 this.Invalidate();
                 this.SelectedIndexChanged?.Invoke(this, EventArgs.Empty);
+                if (this.IsHandleCreated == true)
+                {
+                    this.AccessibilityNotifyClients(AccessibleEvents.Selection, value);
+                    if (this.Focused == true)
+                    {
+                        this.AccessibilityNotifyClients(AccessibleEvents.Focus, value);
+                    }
+                }
+            }
+        }
+
+        public int Count => this._Items.Length;
+
+        public string ItemText(int index) => this._Items[index];
+
+        // A small accent pill after a tab's name, such as "2 running"; null removes it.
+        public void SetBadge(int index, string text)
+        {
+            if (this._Badges[index] == text)
+            {
+                return;
+            }
+            this._Badges[index] = text;
+            this.Invalidate();
+            if (this.IsHandleCreated == true)
+            {
+                this.AccessibilityNotifyClients(AccessibleEvents.NameChange, index);
+            }
+        }
+
+        public string Badge(int index) => this._Badges[index];
+
+        private Font BadgeFont => Theme.SharedFont(8f, FontStyle.Bold);
+
+        private int BadgeWidth(int index) => string.IsNullOrEmpty(this._Badges[index]) ? 0
+            : TextRenderer.MeasureText(this._Badges[index], this.BadgeFont, Size.Empty, TextFormatFlags.NoPadding).Width + Theme.S(14);
+
+        public Rectangle ItemBounds(int index)
+        {
+            this.ComputeRects();
+            return this._Rects[index];
+        }
+
+        protected override AccessibleObject CreateAccessibilityInstance() => new PivotAccessible(this);
+
+        // Screen readers see a tab list with one tab per page, its badge read with its name.
+        private sealed class PivotAccessible : ControlAccessibleObject
+        {
+            private readonly PivotBar _Bar;
+
+            public PivotAccessible(PivotBar bar) : base(bar) => this._Bar = bar;
+
+            public override AccessibleRole Role => AccessibleRole.PageTabList;
+
+            public override int GetChildCount() => this._Bar.Count;
+
+            public override AccessibleObject GetChild(int index) =>
+                index >= 0 && index < this._Bar.Count ? new TabAccessible(this._Bar, this, index) : null;
+
+            public override AccessibleObject GetFocused() =>
+                this._Bar.Focused ? this.GetChild(this._Bar.SelectedIndex) : null;
+
+            public override AccessibleObject GetSelected() => this.GetChild(this._Bar.SelectedIndex);
+        }
+
+        private sealed class TabAccessible : AccessibleObject
+        {
+            private readonly PivotBar _Bar;
+            private readonly AccessibleObject _Parent;
+            private readonly int _Index;
+
+            public TabAccessible(PivotBar bar, AccessibleObject parent, int index)
+            {
+                this._Bar = bar;
+                this._Parent = parent;
+                this._Index = index;
+            }
+
+            public override string Name =>
+                string.IsNullOrEmpty(this._Bar.Badge(this._Index))
+                    ? this._Bar.ItemText(this._Index)
+                    : this._Bar.ItemText(this._Index) + ", " + this._Bar.Badge(this._Index);
+
+            public override AccessibleRole Role => AccessibleRole.PageTab;
+
+            public override AccessibleObject Parent => this._Parent;
+
+            public override string DefaultAction => "Switch";
+
+            public override void DoDefaultAction() => this._Bar.SelectedIndex = this._Index;
+
+            public override Rectangle Bounds => this._Bar.RectangleToScreen(this._Bar.ItemBounds(this._Index));
+
+            public override AccessibleStates State
+            {
+                get
+                {
+                    var state = AccessibleStates.Selectable | AccessibleStates.Focusable;
+                    if (this._Index == this._Bar.SelectedIndex)
+                    {
+                        state |= AccessibleStates.Selected;
+                        if (this._Bar.Focused == true)
+                        {
+                            state |= AccessibleStates.Focused;
+                        }
+                    }
+                    return state;
+                }
             }
         }
 
         public override Size GetPreferredSize(Size proposedSize) => new Size(0, Theme.S(44));
 
         private Font TabFont => this.Font;
+
+        // How far in from the bar's left edge the first tab's name (and its underline) starts,
+        // so a page can line it up with its content.
+        public static int TextInset => Theme.S(4) + Theme.S(14);
 
         private void ComputeRects()
         {
@@ -779,7 +944,7 @@ namespace SAM.UI
             for (int i = 0; i < this._Items.Length; i++)
             {
                 var size = TextRenderer.MeasureText(this._Items[i], this.TabFont, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.NoPadding);
-                int width = size.Width + Theme.S(28);
+                int width = size.Width + Theme.S(28) + (this.BadgeWidth(i) > 0 ? this.BadgeWidth(i) + Theme.S(6) : 0);
                 rects[i] = new Rectangle(x, 0, width, this.Height);
                 x += width;
             }
@@ -799,15 +964,33 @@ namespace SAM.UI
                 bool selected = i == this._Selected;
                 Color color = selected || i == this._Hover ? p.Text : p.TextMuted;
                 var rect = this._Rects[i];
+                int badge = this.BadgeWidth(i);
+                var textRect = new Rectangle(rect.X, rect.Y, rect.Width - (badge > 0 ? badge + Theme.S(6) : 0), rect.Height - Theme.S(4));
+                if (badge > 0)
+                {
+                    textRect = new Rectangle(rect.X + Theme.S(14), rect.Y, rect.Width - Theme.S(28) - badge - Theme.S(6), rect.Height - Theme.S(4));
+                }
                 TextRenderer.DrawText(
-                    g, this._Items[i], this.TabFont, new Rectangle(rect.X, rect.Y, rect.Width, rect.Height - Theme.S(4)), color,
+                    g, this._Items[i], this.TabFont, textRect, color,
                     TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+                if (badge > 0)
+                {
+                    int height = Theme.S(18);
+                    var pill = new Rectangle(textRect.Right + Theme.S(6), ((rect.Height - Theme.S(4)) - height) / 2, badge, height);
+                    using (var path = Draw.RoundRect(pill, height / 2))
+                    using (var brush = new SolidBrush(p.Accent))
+                    {
+                        g.FillPath(brush, path);
+                    }
+                    TextRenderer.DrawText(g, this._Badges[i], this.BadgeFont, pill, p.AccentText,
+                        TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+                }
 
                 if (selected == true)
                 {
                     var text = TextRenderer.MeasureText(this._Items[i], this.TabFont, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.NoPadding);
                     int bar = Math.Max(text.Width, Theme.S(20));
-                    var underline = new Rectangle(rect.X + (rect.Width - bar) / 2, this.Height - Theme.S(7), bar, Theme.S(3));
+                    var underline = new Rectangle(textRect.X + (textRect.Width - bar) / 2, this.Height - Theme.S(7), bar, Theme.S(3));
                     using (var path = Draw.RoundRect(underline, Theme.S(1)))
                     using (var brush = new SolidBrush(p.Accent))
                     {
@@ -819,10 +1002,7 @@ namespace SAM.UI
             if (this.Focused == true && this.ShowFocusCues == true && this._Selected < this._Rects.Length)
             {
                 var ring = Rectangle.Inflate(this._Rects[this._Selected], -Theme.S(2), -Theme.S(6));
-                using (var pen = new Pen(p.Accent))
-                {
-                    g.DrawRectangle(pen, ring);
-                }
+                Draw.FocusRing(g, ring, Theme.S(4));
             }
         }
 
@@ -956,8 +1136,6 @@ namespace SAM.UI
             this._Box.KeyDown += (sender, e) => this.OnKeyDown(e);
         }
 
-        public TextBox InnerBox => this._Box;
-
         public string Placeholder
         {
             get => this._Box.Placeholder;
@@ -967,32 +1145,10 @@ namespace SAM.UI
         // False for a plain text field (no magnifier icon).
         public bool ShowIcon { get; set; } = true;
 
-        // Empty strip (window background) on the right, e.g. a gap before a neighbour that this box
-        // slides over.
-        public int RightInset { get; set; }
-
-        private int BoxWidth => Math.Max(Theme.S(20), this.Width - this.RightInset);
-
         public override string Text
         {
             get => this._Box.Text;
             set => this._Box.Text = value;
-        }
-
-        private bool _HasError;
-
-        // Red border and underline, e.g. for a rejected value.
-        public bool HasError
-        {
-            get => this._HasError;
-            set
-            {
-                if (this._HasError != value)
-                {
-                    this._HasError = value;
-                    this.AnimateUnderline();
-                }
-            }
         }
 
         public new void Focus() => this._Box.Focus();
@@ -1006,7 +1162,7 @@ namespace SAM.UI
 
         private void AnimateUnderline()
         {
-            double target = this._Box.Focused || this._HasError ? 1.0 : 0.0;
+            double target = this._Box.Focused ? 1.0 : 0.0;
             if (target == this._UnderlineTo && (this._UnderlineTimer?.Enabled == true || this._Underline == target))
             {
                 this.Invalidate();
@@ -1057,7 +1213,7 @@ namespace SAM.UI
             base.Dispose(disposing);
         }
 
-        private Rectangle ClearBounds => new Rectangle(this.BoxWidth - Theme.S(34), 0, Theme.S(30), this.Height);
+        private Rectangle ClearBounds => new Rectangle(this.Width - Theme.S(34), 0, Theme.S(30), this.Height);
 
         // Colours: the box fill is passed in by the theme (it depends on what is behind it).
         public void ApplyTheme(Color fill)
@@ -1080,7 +1236,7 @@ namespace SAM.UI
         {
             base.OnLayout(e);
             int left = this.ShowIcon && Theme.HasGlyphs ? Theme.S(38) : Theme.S(12);
-            int right = Theme.S(36) + this.RightInset;
+            int right = Theme.S(36);
             // The edit control draws its single line at the top, so a box exactly one line tall,
             // centred vertically, centres the text.
             int lineHeight = TextRenderer.MeasureText("Ag", this._Box.Font, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.NoPadding).Height;
@@ -1096,10 +1252,10 @@ namespace SAM.UI
             g.SmoothingMode = SmoothingMode.AntiAlias;
 
             Color fill = this.Tag is Color color ? color : p.Surface;
-            var bounds = new Rectangle(0, 0, this.BoxWidth - 1, this.Height - 1);
+            var bounds = new Rectangle(0, 0, this.Width - 1, this.Height - 1);
             using (var path = Draw.RoundRect(bounds, Theme.S(5)))
             using (var brush = new SolidBrush(fill))
-            using (var pen = new Pen(this._HasError ? p.Danger : p.Border))
+            using (var pen = new Pen(p.Border))
             {
                 g.FillPath(brush, path);
                 g.DrawPath(pen, path);
@@ -1107,11 +1263,11 @@ namespace SAM.UI
 
             if (this._Underline > 0)
             {
-                // Accent underline, as on Windows 11 text fields (red when the value is rejected),
-                // growing from the centre and fading in as it animates.
-                float full = this.BoxWidth - Theme.S(8);
+                // Accent underline, as on Windows 11 text fields, growing from the centre and
+                // fading in as it animates.
+                float full = this.Width - Theme.S(8);
                 float width = full * (float)this._Underline;
-                Color line = this._HasError ? p.Danger : p.Accent;
+                Color line = p.Accent;
                 using (var brush = new SolidBrush(Color.FromArgb((int)Math.Round(255 * Math.Min(1.0, this._Underline * 1.5)), line)))
                 {
                     g.FillRectangle(brush, Theme.S(4) + ((full - width) / 2), this.Height - Theme.S(2), width, Theme.S(2));

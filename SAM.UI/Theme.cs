@@ -26,6 +26,8 @@ namespace SAM.UI
         private static string _DisplayFontName;
         private static string _GlyphFontName;
         private static bool _GlyphFontChecked;
+        private static Palette _HighContrast;
+        private static float _TextScale;
 
         public static Palette Current { get; private set; } = Palette.Light;
         public static ThemeMode Mode => _Mode;
@@ -50,8 +52,10 @@ namespace SAM.UI
             ToolStripManager.Renderer = new ModernToolStripRenderer();
             SystemEvents.UserPreferenceChanged += (sender, e) =>
             {
-                if (_Mode == ThemeMode.System)
+                // High contrast overrides the chosen mode, whichever it is.
+                if (_Mode == ThemeMode.System || SystemInformation.HighContrast == true || Current.IsHighContrast == true)
                 {
+                    _HighContrast = null;
                     Refresh();
                 }
             };
@@ -61,6 +65,10 @@ namespace SAM.UI
 
         private static Palette Resolve()
         {
+            if (SystemInformation.HighContrast == true)
+            {
+                return _HighContrast ??= Palette.HighContrast();
+            }
             switch (_Mode)
             {
                 case ThemeMode.Light: return Palette.Light;
@@ -181,6 +189,32 @@ namespace SAM.UI
 
         public static int S(int pixels) => (int)Math.Round(pixels * DpiScale);
 
+        // Windows' "Text size" setting (Accessibility > Text size), 1 to 2.25. SAM's fonts are
+        // set in points, so Windows doesn't enlarge them by itself; they are multiplied by this.
+        public static float TextScale
+        {
+            get
+            {
+                if (_TextScale == 0)
+                {
+                    _TextScale = 1f;
+                    try
+                    {
+                        if (Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Accessibility", "TextScaleFactor", 100) is int percent &&
+                            percent > 100 && percent <= 225)
+                        {
+                            _TextScale = percent / 100f;
+                        }
+                    }
+                    catch (Exception e) when (e is System.Security.SecurityException || e is IOException || e is UnauthorizedAccessException)
+                    {
+                        // normal size
+                    }
+                }
+                return _TextScale;
+            }
+        }
+
         private static string Pick(params string[] names)
         {
             using (var fonts = new InstalledFontCollection())
@@ -217,7 +251,7 @@ namespace SAM.UI
             string name = display
                 ? (_DisplayFontName ??= Pick("Segoe UI Variable Display", "Segoe UI") ?? "Segoe UI")
                 : (_FontName ??= Pick("Segoe UI Variable Text", "Segoe UI") ?? "Segoe UI");
-            return Shared(name, points, style, GraphicsUnit.Point);
+            return Shared(name, points * TextScale, style, GraphicsUnit.Point);
         }
 
         public static Font SharedGlyphFont(int pixels) =>
@@ -228,7 +262,7 @@ namespace SAM.UI
             string name = display
                 ? (_DisplayFontName ??= Pick("Segoe UI Variable Display", "Segoe UI") ?? "Segoe UI")
                 : (_FontName ??= Pick("Segoe UI Variable Text", "Segoe UI") ?? "Segoe UI");
-            return new Font(name, points, style);
+            return new Font(name, points * TextScale, style);
         }
 
         private static string GlyphFontName
@@ -374,6 +408,13 @@ namespace SAM.UI
             ApplyForm(form);
         }
 
+        // A card whose tone changed: its children are drawn on the new fill.
+        public static void RestyleCard(PaneCard card)
+        {
+            StyleChildren(card, card.Fill);
+            card.Invalidate(true);
+        }
+
         // Styles a window again, for controls added after it was attached.
         public static void Restyle(Form form) => ApplyForm(form);
 
@@ -405,10 +446,10 @@ namespace SAM.UI
 
             switch (c)
             {
-                case CardPanel card:
-                    card.BackColor = back;
-                    StyleChildren(card, p.Surface);
-                    card.Invalidate();
+                case PaneCard paneCard:
+                    paneCard.BackColor = back;
+                    StyleChildren(paneCard, paneCard.Fill);
+                    paneCard.Invalidate();
                     return;
 
                 case ModernButton button:
@@ -474,6 +515,15 @@ namespace SAM.UI
                     }
                     return;
 
+                case LinkLabel link:
+                    link.BackColor = back;
+                    link.ForeColor = p.TextMuted;
+                    link.LinkColor = p.Link;
+                    link.ActiveLinkColor = p.Link;
+                    link.VisitedLinkColor = p.Link;
+                    link.DisabledLinkColor = p.TextDisabled;
+                    return;
+
                 case Label label:
                     label.BackColor = back;
                     label.ForeColor = label.Tag is string kind
@@ -514,7 +564,7 @@ namespace SAM.UI
             cells.BackColor = back;
             cells.ForeColor = p.Text;
             cells.SelectionBackColor = p.Selected;
-            cells.SelectionForeColor = p.Text;
+            cells.SelectionForeColor = p.IsHighContrast ? p.AccentText : p.Text;
             cells.Padding = new Padding(S(12), 0, S(12), 0);
 
             foreach (Control part in grid.Controls)

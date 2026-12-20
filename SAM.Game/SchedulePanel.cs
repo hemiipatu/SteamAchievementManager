@@ -23,7 +23,7 @@ namespace SAM.Game
     // automatically the next time SAM opens this game.
     internal sealed class SchedulePanel : UserControl
     {
-        private static readonly string[] ColumnTitles = { "Achievement", "Source unlock (local time)", "Wait after previous" };
+        private static readonly string[] ColumnTitles = { "Achievement", "Their unlock", "Wait before it" };
 
         private readonly long _GameId;
         private readonly ulong _AccountId;
@@ -33,16 +33,15 @@ namespace SAM.Game
         private readonly Mutex _Mutex;
         private readonly SearchBox _Profile = new()
         {
-            Anchor = AnchorStyles.Left | AnchorStyles.Right,
             ShowIcon = false,
-            Placeholder = "Steam Community or Steam Hunters profile URL (https://steamcommunity.com/id/...)",
+            Placeholder = "Paste a Steam profile link",
+            AccessibleName = "Steam Community or Steam Hunters profile link of the player to follow",
         };
         private readonly ModernButton _Load = new() { Text = "Load player", Kind = ButtonKind.Secondary };
         private readonly ModernButton _FindPlayers = new() { Text = "Find players", Kind = ButtonKind.Secondary };
-        private readonly Motion _LoadReveal;
-        private readonly ModernButton _Start = new() { Text = "Start / resume", Kind = ButtonKind.Primary };
+        private readonly ModernButton _Start = new() { Text = "Start", Kind = ButtonKind.Primary };
         private readonly ModernButton _SavePaused = new() { Text = "Save paused", Kind = ButtonKind.Secondary };
-        private readonly ModernButton _Pause = new() { Text = "Pause", Kind = ButtonKind.Secondary };
+        private readonly ModernButton _Pause = new() { Text = "Pause", Kind = ButtonKind.Primary };
         private readonly ModernButton _Delete = new() { Text = "Delete schedule", Kind = ButtonKind.Danger };
         private readonly ModernButton _ResetEdits = new() { Text = "Reset edited waits", Kind = ButtonKind.Danger };
         // Shown instead of Start / resume while the schedule waits in the queue.
@@ -63,13 +62,30 @@ namespace SAM.Game
             AllowUserToDeleteRows = false,
             AllowUserToResizeColumns = false,
         };
-        private readonly Label _Status = new() { AutoSize = true, Tag = "muted", TextAlign = ContentAlignment.MiddleCenter, Margin = Padding.Empty };
-        private readonly FlowLayoutPanel _Settings = new() { AutoSize = true, WrapContents = false, Anchor = AnchorStyles.None };
-        private readonly ModernCheckBox _BreakEnabled = new() { Text = "Treat gaps longer than", AutoSize = true, Checked = true };
+        private readonly Label _Status = Pane.Text("");
+        private readonly ToggleSwitch _BreakEnabled = new() { Text = "Shorten long gaps", Checked = true };
         private readonly NumberBox _ThresholdHours = new() { DecimalPlaces = 1, Minimum = 0.1m, Maximum = 8760m, Value = 6m, Width = Theme.S(96) };
         private readonly NumberBox _BreakMinutes = new() { Minimum = 0m, Maximum = 10080m, Value = 10m, Width = Theme.S(96) };
         private readonly NumberBox _Speed = new() { DecimalPlaces = 1, Minimum = 1m, Maximum = 1000m, Value = 1m, Width = Theme.S(96) };
-        private readonly Label _Summary = new() { AutoSize = true, Tag = "muted" };
+        private readonly Label _Summary = Pane.Text("");
+
+        // The left column's cards, shown or hidden as the schedule changes (see UpdateButtons).
+        private PaneCard _FollowCard, _AboutCard, _TimingCard, _StatusCard;
+        private Label _FollowName, _FollowId;
+        private Control _ProfileRow, _TimingFields;
+        private LinkLabel _ChangeTiming;
+        private ModernButton _MoreButton;
+        private readonly MenuFlyout _MoreMenu = new();
+        private readonly Dictionary<ModernButton, Action> _ActionOf = new();
+        private readonly HashSet<ModernButton> _Shown = new();
+        private ModernButton _Primary;
+        private Panel _EmptyState;
+        private bool _ShowSkipped; // the skipped achievements are listed, not folded into one row
+        private bool _WasRunning;
+
+        // Running, for the game window's Schedule tab; RunningChanged is raised when it changes.
+        public bool IsRunning => this._Running;
+        public event Action RunningChanged;
         private bool _LoadingSettings;
         private readonly System.Windows.Forms.Timer _Timer = new() { Interval = 1000 };
         private readonly Stopwatch _Clock = new();
@@ -128,62 +144,36 @@ namespace SAM.Game
 
             this.Font = Theme.MakeFont(9f);
 
-            // Explanation, profile row, list, adjustment card, actions, status. The game window's
-            // header above already names the game.
-            var layout = new TableLayoutPanel
-            {
-                Dock = DockStyle.Fill,
-                ColumnCount = 1,
-                RowCount = 6,
-                Padding = new Padding(Theme.S(24), Theme.S(14), Theme.S(24), Theme.S(12)),
-            };
-            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            // A left column (who it follows, the timing, where it stands) beside the list.
+            var column = Pane.Column();
 
-            var subtitleLabel = new Label
+            this._FollowCard = new PaneCard("Following");
+            this._FollowName = this._FollowCard.Add(new Label
             {
-                Text = "Unlock this game's achievements at the same pace as another player.",
                 AutoSize = true,
-                Tag = "muted",
-                Margin = new Padding(0, 0, 0, Theme.S(14)),
-            };
-
-            // "Load player" stays hidden until there is something to load: it slides in from the
-            // right (the address field giving up the room) once the field has text. "Find players"
-            // always sits at the end of the row.
-            var input = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, AutoSize = true };
-            input.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            input.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 0));
-            this._FindPlayers.Margin = new Padding(Theme.S(10), 0, 0, 0);
-            this._FindPlayers.Width = Math.Max(Theme.S(120), this._FindPlayers.GetPreferredSize(Size.Empty).Width);
-            this._FindPlayers.Height = this._Profile.Height;
-            input.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, this._FindPlayers.Width + Theme.S(10)));
-            this._Profile.Margin = Padding.Empty;
-            this._Load.Margin = Padding.Empty;
-            this._Load.Dock = DockStyle.Right;
-            this._Load.Width = Math.Max(Theme.S(120), this._Load.GetPreferredSize(Size.Empty).Width);
-            var loadHost = new Panel { Margin = Padding.Empty, Height = this._Profile.Height, Dock = DockStyle.Fill };
-            loadHost.Controls.Add(this._Load);
-            input.Controls.Add(this._Profile, 0, 0);
-            input.Controls.Add(loadHost, 1, 0);
-            input.Controls.Add(this._FindPlayers, 2, 0);
-            int loadSpace = this._Load.Width + Theme.S(10);
-            this._LoadReveal = new Motion(this);
-            this._LoadReveal.Changed += () =>
+                UseMnemonic = false,
+                Font = Theme.MakeFont(10.5f, FontStyle.Bold),
+                MaximumSize = new Size(PaneCard.InnerWidth, 0),
+                Margin = Padding.Empty,
+            });
+            this._FollowId = this._FollowCard.Add(Pane.Text(""));
+            this._Profile.Width = PaneCard.InnerWidth;
+            this._Profile.Margin = new Padding(0, 0, 0, Theme.S(8));
+            this._Load.Margin = new Padding(0, 0, Theme.S(8), 0);
+            this._FindPlayers.Margin = Padding.Empty;
+            this._Tips.SetToolTip(this._FindPlayers, "Opens Steam Hunters' list of players who completed this game");
+            var profileStack = new FlowLayoutPanel
             {
-                float width = (float)Math.Round(loadSpace * this._LoadReveal.Value);
-                if (input.ColumnStyles[1].Width != width)
-                {
-                    input.ColumnStyles[1].Width = width;
-                }
-                loadHost.Visible = width > 0;
+                FlowDirection = FlowDirection.TopDown,
+                WrapContents = false,
+                AutoSize = true,
+                Margin = new Padding(0, Theme.S(4), 0, 0),
             };
-            this._LoadReveal.Snap(0);
+            profileStack.Controls.Add(this._Profile);
+            var profileButtons = Pane.Row(this._Load, this._FindPlayers);
+            profileButtons.Margin = Padding.Empty;
+            profileStack.Controls.Add(profileButtons);
+            this._ProfileRow = this._FollowCard.Add(profileStack);
             this._Profile.TextChanged += (sender, e) => this.UpdateLoadButton();
             // Enter in the profile box: Load player, when it could be clicked.
             this._Profile.KeyDown += (sender, e) =>
@@ -197,12 +187,86 @@ namespace SAM.Game
                     }
                 }
             };
+            column.Controls.Add(this._FollowCard);
 
-            // Drawn like the Statistics tab: bold centred headers, names on the left, the rest centred.
-            int[] weights = { 44, 26, 30 };
+            this._AboutCard = new PaneCard("What's a schedule?");
+            this._AboutCard.Add(Pane.Text("It unlocks this game's achievements in the same order, with the same gaps, as the player you follow. Keep SAM open while it runs; you can pause any time."));
+            this._AboutCard.Add(Pane.Link("Learn more (F1)", () => HelpLinks.Open(this, HelpLinks.Schedule)));
+            column.Controls.Add(this._AboutCard);
+
+            // Timing: the summary, with the numbers behind "Change timing".
+            this._TimingCard = new PaneCard("Timing");
+            this._BreakEnabled.Margin = new Padding(0, 0, 0, Theme.S(4));
+            this._TimingCard.Add(this._BreakEnabled);
+            this._TimingCard.Add(this._Summary);
+            var labelMargin = new Padding(0, Theme.S(8), Theme.S(6), 0);
+            Control FieldRow(string before, NumberBox box, string after)
+            {
+                var row = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, Theme.S(4), 0, 0) };
+                row.Controls.Add(new Label { Text = before, AutoSize = true, Margin = labelMargin });
+                box.Margin = new Padding(0, 0, Theme.S(6), 0);
+                box.AccessibleName = (before + " " + after).Trim();
+                row.Controls.Add(box);
+                if (after != null)
+                {
+                    row.Controls.Add(new Label { Text = after, AutoSize = true, Margin = labelMargin });
+                }
+                return row;
+            }
+            var fields = new FlowLayoutPanel
+            {
+                FlowDirection = FlowDirection.TopDown,
+                WrapContents = false,
+                AutoSize = true,
+                Visible = false,
+                Margin = new Padding(0, Theme.S(4), 0, 0),
+            };
+            fields.Controls.Add(FieldRow("Gaps over", this._ThresholdHours, "hours"));
+            fields.Controls.Add(FieldRow("become a break of", this._BreakMinutes, "minutes"));
+            fields.Controls.Add(FieldRow("Other waits run", this._Speed, "times as fast"));
+            this._TimingFields = this._TimingCard.Add(fields);
+            this._ChangeTiming = this._TimingCard.Add(Pane.Link("Change timing", () =>
+            {
+                fields.Visible = fields.Visible == false;
+                this._ChangeTiming.Text = fields.Visible ? "Done" : "Change timing";
+            }));
+            foreach (var box in new[] { this._ThresholdHours, this._BreakMinutes, this._Speed })
+            {
+                box.Width = Theme.S(80);
+            }
+            column.Controls.Add(this._TimingCard);
+
+            // Where it stands: progress, the last message, the one action that fits, and "···".
+            this._StatusCard = new PaneCard("Status");
+            this._StatusCard.Heading.Tag = null;
+            this._StatusCard.Heading.Font = Theme.MakeFont(10.5f, FontStyle.Bold);
+            this._Progress.Width = PaneCard.InnerWidth;
+            this._Progress.Margin = new Padding(0, 0, 0, Theme.S(6));
+            this._StatusCard.Add(this._Progress);
+            this._StatusCard.Add(this._Status);
+            this._ActionButtons = new[]
+            {
+                this._Start, this._RunNow, this._RunAlongside, this._Unqueue, this._SavePaused, this._Pause,
+                this._New, this._CancelNew, this._ResetEdits, this._Delete,
+            };
+            this._MoreButton = this._MoreMenu.CreateButton("More schedule actions");
+            this._Start.Margin = this._Pause.Margin = this._RunNow.Margin = new Padding(0, 0, Theme.S(8), 0);
+            this._MoreButton.Margin = Padding.Empty;
+            this._StatusCard.Add(Pane.Row(this._Start, this._Pause, this._RunNow, this._MoreButton));
+            foreach (var button in this._ActionButtons)
+            {
+                var target = button;
+                this._MoreMenu.Add(button.Text, null, () => this._ActionOf[target](), danger: button.Kind == ButtonKind.Danger,
+                    visible: () => this._Shown.Contains(target) && target != this._Primary && target.Enabled);
+            }
+            this._Tips.SetToolTip(this._RunNow, "Run it now in the queue's place; the queue's schedule goes back to number 1, where it left off");
+            column.Controls.Add(this._StatusCard);
+
+            // The list, with its columns.
+            int[] weights = { 44, 20, 36 }; // the wait can read "10 min (was 8 h 23 min)"
             for (int i = 0; i < ColumnTitles.Length; i++)
             {
-                var column = new DataGridViewTextBoxColumn
+                var gridColumn = new DataGridViewTextBoxColumn
                 {
                     HeaderText = ColumnTitles[i],
                     SortMode = DataGridViewColumnSortMode.NotSortable, // sorted by OnColumnClick
@@ -210,125 +274,50 @@ namespace SAM.Game
                     FillWeight = weights[i],
                     MinimumWidth = Theme.S(120),
                 };
-                column.DefaultCellStyle.Alignment = i == 0 ? DataGridViewContentAlignment.MiddleLeft : DataGridViewContentAlignment.MiddleCenter;
-                column.HeaderCell.Style.Alignment = DataGridViewContentAlignment.MiddleCenter;
-                this._List.Columns.Add(column);
+                gridColumn.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleLeft;
+                gridColumn.HeaderCell.Style.Alignment = DataGridViewContentAlignment.MiddleLeft;
+                this._List.Columns.Add(gridColumn);
             }
-            // The space above the list belongs to the header, so the titles sit midway between the
-            // address field and the divider under them.
-            this._List.ColumnHeadersHeight = Theme.S(44) + Theme.S(14);
+            this._List.ColumnHeadersHeight = Theme.S(44);
+            this._List.AccessibleName = "Achievements in schedule order";
             // Room for the icon drawn before each name.
             this._List.Columns[0].DefaultCellStyle.Padding = new Padding(Theme.S(12) + ListIconSize + Theme.S(12), 0, Theme.S(12), 0);
             this._List.CellPainting += this.OnPaintIcon;
-            this._List.Margin = new Padding(0, 0, 0, Theme.S(12));
 
-            // The actions sit in their own card, centred under the Wait adjustment card.
-            var actions = new CardPanel
+            // Before a player is loaded: what the list will show.
+            this._EmptyState = new Panel { Dock = DockStyle.Fill };
+            var emptyText = new FlowLayoutPanel
             {
-                Anchor = AnchorStyles.Top,
-                AutoSize = true,
-                AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                Padding = new Padding(Theme.S(12)),
-                Margin = new Padding(0, Theme.S(10), 0, 0),
-            };
-            var actionRow = new FlowLayoutPanel
-            {
-                AutoSize = true,
-                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                FlowDirection = FlowDirection.TopDown,
                 WrapContents = false,
-                Margin = Padding.Empty,
-                // Padding only applies to docked children, so place the row inside it ourselves.
-                Location = new Point(actions.Padding.Left, actions.Padding.Top),
-            };
-            this._ActionButtons = new[]
-            {
-                this._Start, this._RunNow, this._RunAlongside, this._Unqueue, this._SavePaused, this._Pause,
-                this._New, this._CancelNew, this._ResetEdits, this._Delete,
-            };
-            actionRow.Controls.AddRange(this._ActionButtons);
-            this._Tips.SetToolTip(this._RunNow, "Run it now in the queue's place; the queue's schedule goes back to number 1, where it left off");
-            this._Tips.SetToolTip(this._RunAlongside, "Take it out of the queue and run it next to the queue");
-            this._Tips.SetToolTip(this._Unqueue, "Take it out of the queue; it stays paused until you choose Start / resume");
-            this._Tips.SetToolTip(this._New, "Load another player; this schedule stays until you start or save the new one");
-            this._Tips.SetToolTip(this._CancelNew, "Keep the saved schedule");
-            actions.Controls.Add(actionRow);
-
-            // The options rest behind a "Wait adjustment" button centred under the list, which
-            // grows open into a card (and closes again once the pointer leaves it).
-            var cardLayout = new TableLayoutPanel
-            {
-                ColumnCount = 1,
                 AutoSize = true,
-                AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                Margin = Padding.Empty,
+                Anchor = AnchorStyles.None,
             };
-            var speedRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Anchor = AnchorStyles.None, Margin = new Padding(0, Theme.S(4), 0, 0) };
-            this._Settings.Margin = Padding.Empty;
-            cardLayout.Controls.Add(this._Settings);
-            cardLayout.Controls.Add(speedRow);
-            this._Summary.Anchor = AnchorStyles.None;
-            this._Summary.TextAlign = ContentAlignment.MiddleCenter;
-            this._Summary.MaximumSize = new Size(Theme.S(640), 0);
-            this._Summary.Margin = new Padding(0, Theme.S(8), 0, 0);
-            cardLayout.Controls.Add(this._Summary);
-            var card = new ExpanderCard("Wait adjustment", cardLayout)
+            emptyText.Controls.Add(new Label
             {
-                Anchor = AnchorStyles.Top,
-                Margin = Padding.Empty,
-            };
-
-            layout.Controls.Add(subtitleLabel, 0, 0);
-            layout.Controls.Add(input, 0, 1);
-            // Labels and the checkbox line up with the middle of the number fields.
-            var labelMargin = new Padding(Theme.S(4), Theme.S(8), Theme.S(4), 0);
-            this._Settings.Controls.AddRange(new Control[]
-            {
-                this._BreakEnabled,
-                this._ThresholdHours,
-                new Label { Text = "hours as a break of", AutoSize = true, Margin = labelMargin },
-                this._BreakMinutes,
-                new Label { Text = "minutes.", AutoSize = true, Margin = labelMargin },
+                Text = "No player yet",
+                AutoSize = true,
+                Font = Theme.MakeFont(12f, FontStyle.Bold),
+                Margin = new Padding(0, 0, 0, Theme.S(6)),
             });
-            speedRow.Controls.AddRange(new Control[]
+            emptyText.Controls.Add(new Label
             {
-                new Label { Text = "Speed up other waits  ×", AutoSize = true, Margin = labelMargin },
-                this._Speed,
+                Text = "Paste a profile link on the left. Their unlock order and the wait before each achievement appear here, so you can check them before you start.",
+                AutoSize = true,
+                MaximumSize = new Size(Theme.S(420), 0),
+                Tag = "muted",
             });
-            this._BreakEnabled.Margin = new Padding(0, Theme.S(4), Theme.S(4), 0);
-            foreach (var box in new[] { this._ThresholdHours, this._BreakMinutes, this._Speed })
-            {
-                box.Margin = new Padding(Theme.S(4), 0, Theme.S(4), 0);
-            }
-            layout.Controls.Add(this._List, 0, 2);
-            layout.Controls.Add(card, 0, 3);
-            layout.Controls.Add(actions, 0, 4);
-            // The status line sits in a small box centred under the actions: just tall enough for
-            // its text, with the same space above and below it.
-            var statusBox = new CardPanel
-            {
-                Anchor = AnchorStyles.Top,
-                AutoSize = true,
-                AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                Padding = new Padding(Theme.S(16), Theme.S(7), Theme.S(16), Theme.S(7)),
-                Margin = new Padding(0, Theme.S(12), 0, 0), // matches the window's bottom padding
-            };
-            this._Status.MaximumSize = new Size(Theme.S(860), 0);
-            this._Status.Anchor = AnchorStyles.None;
-            // The status line, and under it the progress of a saved schedule.
-            var statusStack = new TableLayoutPanel
-            {
-                ColumnCount = 1,
-                AutoSize = true,
-                AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                Margin = Padding.Empty,
-                // Padding only applies to docked children, so place the stack inside it ourselves.
-                Location = new Point(statusBox.Padding.Left, statusBox.Padding.Top),
-            };
-            statusStack.Controls.Add(this._Status, 0, 0);
-            statusStack.Controls.Add(this._Progress, 0, 1);
-            statusBox.Controls.Add(statusStack);
-            layout.Controls.Add(statusBox, 0, 5);
-            this.Controls.Add(layout);
+            this._EmptyState.Controls.Add(emptyText);
+            this._EmptyState.Resize += (sender, e) => emptyText.Location = new Point(
+                Math.Max(0, (this._EmptyState.Width - emptyText.Width) / 2),
+                Math.Max(0, (this._EmptyState.Height - emptyText.Height) / 3));
+
+            var listHost = Pane.ContentHost();
+            listHost.Controls.Add(this._List);
+            listHost.Controls.Add(this._EmptyState);
+            this._EmptyState.BringToFront();
+            this.Controls.Add(listHost);
+            this.Controls.Add(column);
 
             this._BreakEnabled.CheckedChanged += this.OnSettingsChanged;
             this._ThresholdHours.ValueChanged += this.OnSettingsChanged;
@@ -337,16 +326,31 @@ namespace SAM.Game
 
             this._Load.Click += this.OnLoadPlayer;
             this._FindPlayers.Click += this.OnFindPlayers;
-            this._Start.Click += this.OnStart;
-            this._SavePaused.Click += this.OnSavePaused;
-            this._Pause.Click += this.OnPause;
-            this._Delete.Click += this.OnDelete;
-            this._ResetEdits.Click += this.OnResetEdits;
-            this._RunNow.Click += (sender, e) => this.OnRunFromQueue(alongside: false);
-            this._RunAlongside.Click += (sender, e) => this.OnRunFromQueue(alongside: true);
-            this._Unqueue.Click += this.OnUnqueue;
-            this._New.Click += this.OnNewSchedule;
-            this._CancelNew.Click += (sender, e) => this.KeepSaved("Kept the saved schedule.");
+            // Each action through one table, so the "···" menu can run the ones not shown.
+            foreach (var (button, action) in new (ModernButton, Action)[]
+            {
+                (this._Start, () => this.OnStart(this._Start, EventArgs.Empty)),
+                (this._SavePaused, () => this.OnSavePaused(this._SavePaused, EventArgs.Empty)),
+                (this._Pause, () => this.OnPause(this._Pause, EventArgs.Empty)),
+                (this._Delete, () => this.OnDelete(this._Delete, EventArgs.Empty)),
+                (this._ResetEdits, () => this.OnResetEdits(this._ResetEdits, EventArgs.Empty)),
+                (this._RunNow, () => this.OnRunFromQueue(alongside: false)),
+                (this._RunAlongside, () => this.OnRunFromQueue(alongside: true)),
+                (this._Unqueue, () => this.OnUnqueue(this._Unqueue, EventArgs.Empty)),
+                (this._New, () => this.OnNewSchedule(this._New, EventArgs.Empty)),
+                (this._CancelNew, () => this.KeepSaved("Kept the saved schedule.")),
+            })
+            {
+                this._ActionOf[button] = action;
+                button.Click += (sender, e) => action();
+            }
+            this._List.CellClick += (sender, e) =>
+            {
+                if (e.RowIndex >= 0 && this.IsFoldRow(this._List.Rows[e.RowIndex]))
+                {
+                    this.ToggleSkipped();
+                }
+            };
             this._List.CellDoubleClick += (sender, e) =>
             {
                 if (e.RowIndex >= 0)
@@ -358,13 +362,19 @@ namespace SAM.Game
             {
                 if (e.KeyCode == Keys.Enter && this._List.CurrentRow != null)
                 {
-                    this.OnEditWait(this._List.CurrentRow);
+                    if (this.IsFoldRow(this._List.CurrentRow))
+                    {
+                        this.ToggleSkipped();
+                    }
+                    else
+                    {
+                        this.OnEditWait(this._List.CurrentRow);
+                    }
                     e.Handled = true;
                 }
             };
             this._List.ColumnHeaderMouseClick += this.OnColumnClick;
             this._Timer.Tick += this.OnTick;
-            this._Status.Text = "Enter a Steam or Steam Hunters profile URL.";
             this.UpdateButtons();
 
             // Colours come from the game window's theme, which styles this tab with the rest.
@@ -378,7 +388,7 @@ namespace SAM.Game
             {
                 Theme.Changed -= recolor;
                 this._Tips.Dispose();
-                this._LoadReveal.Dispose();
+                this._MoreMenu.Dispose();
                 foreach (var icon in this._Icons.Values)
                 {
                     icon.Dispose();
@@ -656,8 +666,13 @@ namespace SAM.Game
                 this.ClampBreak();
                 this.ApplySettingsTo(this._Schedule);
             }
-            this._Status.Text = $"Source: {ScheduleSource.Describe(sourceName, source)}. Eligible: {items.Count}; already unlocked: {alreadyUnlocked}; missing time: {noTime}; protected: {protectedCount}" +
-                (unavailable > 0 ? $"; DLC not owned or archived: {unavailable}." : ".");
+            this._Status.Text = items.Count == 0
+                ? $"Nothing to schedule from {ScheduleSource.Describe(sourceName, source)}: you already have, or can't unlock, every achievement they unlocked."
+                : $"{items.Count} to unlock, in {(string.IsNullOrEmpty(sourceName) ? "their" : sourceName + "'s")} order. Check the waits, then start." +
+                  (alreadyUnlocked + noTime + protectedCount + unavailable > 0
+                      ? $" Skipped: {alreadyUnlocked} you already have, {protectedCount} protected, {noTime} without a time" +
+                        (unavailable > 0 ? $", {unavailable} DLC not owned or archived." : ".")
+                      : "");
             this.RefreshList();
             this.UpdateButtons();
         }
@@ -675,7 +690,7 @@ namespace SAM.Game
 
         #region icons and the Load player button
         private void UpdateLoadButton() =>
-            this._LoadReveal.To(string.IsNullOrWhiteSpace(this._Profile.Text) ? 0 : 1, 260);
+            this._Load.Kind = string.IsNullOrWhiteSpace(this._Profile.Text) ? ButtonKind.Secondary : ButtonKind.Primary;
 
         // Icon key by achievement id, built once (this is looked up for every row painted).
         private Dictionary<string, string> _IconKeys;
@@ -784,7 +799,7 @@ namespace SAM.Game
         // placeholder until it has loaded. The name is drawn after this, inside the cell padding.
         private void OnPaintIcon(object sender, DataGridViewCellPaintingEventArgs e)
         {
-            if (e.RowIndex < 0 || e.ColumnIndex != 0 || this._List.Rows[e.RowIndex].Tag is not ScheduleRowKey key)
+            if (e.RowIndex < 0 || e.ColumnIndex != 0 || this._List.Rows[e.RowIndex].Tag is not ScheduleRowKey key || key.Id == null)
             {
                 return;
             }
@@ -847,26 +862,45 @@ namespace SAM.Game
                     var entry = this._Schedule.Items[i];
                     bool done = i < this._Schedule.Position;
                     long wait = this._Schedule.EffectiveWaitTicks(i);
-                    string waitText = entry.HasOverride
-                        ? $"{TimeSpan.FromTicks(wait)} (edited, was {TimeSpan.FromTicks(entry.WaitTicks)})"
-                        : wait == entry.WaitTicks
-                            ? TimeSpan.FromTicks(wait).ToString()
-                            : $"{TimeSpan.FromTicks(wait)} (was {TimeSpan.FromTicks(entry.WaitTicks)})";
+                    string waitText = i == 0 && wait == 0
+                        ? "starts the run"
+                        : entry.HasOverride
+                            ? $"{Duration(wait)} (edited, was {Duration(entry.WaitTicks)})"
+                            : wait == entry.WaitTicks
+                                ? Duration(wait)
+                                : $"{Duration(wait)} (was {Duration(entry.WaitTicks)})";
+                    if (done)
+                    {
+                        waitText += " · unlocked";
+                    }
                     rows.Add(MakeRow(
                         new ScheduleRowKey { Id = entry.Id, Order = i, Name = entry.Name, SourceTime = entry.SourceTime, WaitTicks = wait },
                         done,
-                        (done ? "Done  ·  " : "") + entry.Name,
-                        DateTimeOffset.FromUnixTimeSeconds(entry.SourceTime).LocalDateTime.ToString(),
+                        entry.Name,
+                        When(entry.SourceTime),
                         waitText));
                 }
             }
             int order = rows.Count;
-            foreach (var (excludedId, excluded) in this._Excluded)
+            if (this._Excluded.Count > 0)
             {
+                // Folded into one row until asked for.
                 rows.Add(MakeRow(
-                    new ScheduleRowKey { Id = excludedId, Order = order++, IsSkipped = true, Name = excluded },
+                    new ScheduleRowKey { Id = null, Order = order++, IsSkipped = true, Name = FoldName },
                     true,
-                    "Skipped  ·  " + excluded, "", ""));
+                    $"{this._Excluded.Count.ToString("N0", CultureInfo.CurrentCulture)} skipped  {(this._ShowSkipped ? "▾" : "›")}",
+                    this._ShowSkipped ? "Hide them" : "Show them",
+                    ""));
+                if (this._ShowSkipped)
+                {
+                    foreach (var (excludedId, excluded) in this._Excluded)
+                    {
+                        rows.Add(MakeRow(
+                            new ScheduleRowKey { Id = excludedId, Order = order++, IsSkipped = true, Name = excluded },
+                            true,
+                            excluded, "", ""));
+                    }
+                }
             }
 
             // Keep the scroll position across refreshes (they happen after every unlock).
@@ -902,11 +936,56 @@ namespace SAM.Game
             }
 
             var s = this._Schedule.Summarize();
+            string gaps = this._BreakEnabled.Checked
+                ? $"Gaps over {Duration(TimeSpan.FromHours((double)this._ThresholdHours.Value).Ticks)} become a {Duration(TimeSpan.FromMinutes((double)this._BreakMinutes.Value).Ticks)} break."
+                : "Long gaps are kept as they are.";
+            string speed = this._Speed.Value == 1m
+                ? "Others run at real time."
+                : $"Others run {this._Speed.Value.ToString("0.#", CultureInfo.CurrentCulture)} times as fast.";
+            string edited = s.EditedCount > 0 ? $" {s.EditedCount} edited by you." : "";
             this._Summary.Text =
-                $"Total wait: {TimeSpan.FromTicks(s.TotalTicks)} (unadjusted {TimeSpan.FromTicks(s.OriginalTicks)}). " +
-                $"Longest single wait: {TimeSpan.FromTicks(s.LongestTicks)}. " +
-                $"Shortened: {s.ShortenedCount}; edited: {s.EditedCount} of {this._Schedule.Items.Count}. " +
-                "Double-click a row to edit its wait.";
+                $"{gaps} {speed} All of it takes {Duration(s.TotalTicks)} (as they played: {Duration(s.OriginalTicks)}).{edited}\n" +
+                "Double-click a row to change its wait.";
+        }
+
+        // "2 d 3 h", "1 h 35 min", "38 min", "45 s".
+        private static string Duration(long ticks)
+        {
+            var span = TimeSpan.FromTicks(Math.Max(0, ticks));
+            if (span.TotalDays >= 1)
+            {
+                return span.Hours > 0 ? $"{(int)span.TotalDays} d {span.Hours} h" : $"{(int)span.TotalDays} d";
+            }
+            if (span.TotalHours >= 1)
+            {
+                return span.Minutes > 0 ? $"{(int)span.TotalHours} h {span.Minutes} min" : $"{(int)span.TotalHours} h";
+            }
+            if (span.TotalMinutes >= 1)
+            {
+                return $"{(int)Math.Round(span.TotalMinutes)} min";
+            }
+            return $"{(int)Math.Round(span.TotalSeconds)} s";
+        }
+
+        // "12 Sep, 19:02" (with the year when it isn't this one).
+        private static string When(long unixSeconds)
+        {
+            var time = DateTimeOffset.FromUnixTimeSeconds(unixSeconds).LocalDateTime;
+            string date = time.Year == DateTime.Now.Year
+                ? time.ToString("d MMM", CultureInfo.CurrentCulture)
+                : time.ToString("d MMM yyyy", CultureInfo.CurrentCulture);
+            return date + ", " + time.ToString("t", CultureInfo.CurrentCulture);
+        }
+
+        private const string FoldName = "\u0001skipped";
+
+        private bool IsFoldRow(DataGridViewRow row) =>
+            row?.Tag is ScheduleRowKey { IsSkipped: true, Id: null, Name: FoldName };
+
+        private void ToggleSkipped()
+        {
+            this._ShowSkipped = this._ShowSkipped == false;
+            this.RefreshList();
         }
 
         private bool CanAdjust => !this._Running && !this._WaitingForStore && !this._NeedsRestart;
@@ -1115,25 +1194,49 @@ namespace SAM.Game
                 : button == this._RunNow || button == this._RunAlongside || button == this._Unqueue ? queued
                 : button == this._New ? this.ShowsSaved
                 : button != this._CancelNew || this.Replacing;
-            // Buttons shown for the first time can come back in another order, so keep it here.
-            var row = this._Start.Parent;
-            for (int i = 0; row != null && i < this._ActionButtons.Length; i++)
-            {
-                if (row.Controls.GetChildIndex(this._ActionButtons[i]) != i)
-                {
-                    row.Controls.SetChildIndex(this._ActionButtons[i], i);
-                }
-            }
-            bool first = true;
+            this._Shown.Clear();
             foreach (var button in this._ActionButtons)
             {
-                bool shown = Shows(button);
-                button.Visible = shown;
-                if (shown)
+                if (Shows(button))
                 {
-                    button.Margin = new Padding(first ? 0 : Theme.S(8), 0, 0, 0);
-                    first = false;
+                    this._Shown.Add(button);
                 }
+            }
+
+            // One action in the card, the one that fits; the rest in "···".
+            this._Primary = this._Running ? this._Pause : queued ? this._RunNow : this._Start;
+            this._Start.Text = this.ShowsSaved && this._Schedule != null && this._Schedule.Position > 0 ? "Resume" : "Start";
+            foreach (var button in new[] { this._Start, this._Pause, this._RunNow })
+            {
+                button.Visible = button == this._Primary && this._Schedule != null;
+            }
+            this._MoreButton.Visible = this._Schedule != null &&
+                this._ActionButtons.Any(button => this._Shown.Contains(button) && button != this._Primary && button.Enabled);
+
+            // The left column follows the schedule: who it follows, its timing and where it stands.
+            bool hasSchedule = this._Schedule != null;
+            this._FollowCard.Heading.Text = hasSchedule ? "Following" : "Follow a player";
+            this._FollowName.Visible = this._FollowId.Visible = hasSchedule;
+            if (hasSchedule)
+            {
+                this._FollowName.Text = string.IsNullOrEmpty(this._Schedule.SourceName) ? "Another player" : this._Schedule.SourceName;
+                this._FollowId.Text = "Steam ID " + this._Schedule.SourceId.ToString(CultureInfo.InvariantCulture);
+            }
+            this._ProfileRow.Visible = this._Load.Enabled;
+            this._AboutCard.Visible = hasSchedule == false;
+            this._TimingCard.Visible = hasSchedule;
+            this._StatusCard.Visible = hasSchedule || string.IsNullOrEmpty(this._Status.Text) == false;
+            this._StatusCard.Heading.Text = !hasSchedule ? "Status"
+                : this._Running ? "Running"
+                : queued ? $"Queued · {this._QueuePosition.ToString(CultureInfo.CurrentCulture)}"
+                : this._Schedule.Position >= this._Schedule.Items.Count ? "Complete"
+                : this.ShowsSaved ? "Paused"
+                : "Not started";
+            this._EmptyState.Visible = hasSchedule == false;
+            if (this._Running != this._WasRunning)
+            {
+                this._WasRunning = this._Running;
+                this.RunningChanged?.Invoke();
             }
 
             bool showProgress = this.ShowsSaved && this._Schedule != null;

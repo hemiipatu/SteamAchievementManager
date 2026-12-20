@@ -6,27 +6,28 @@ using SAM.UI;
 
 namespace SAM.Picker
 {
-    // Windows 11 style layout for the game picker:
-    //   header  - "Library" title with a live count (and short-lived error messages)
-    //             filter chips on the left; search, Add game, Refresh and Theme on the right
-    //   divider - 1px line
-    //   grid    - game cards, scrollbar flush with the window edge
+    // Windows 11 style layout for the Library window:
+    //   header - the open tab's name with a live count, and a "···" menu for the rest
+    //   tabs   - Library | Schedules (with how many schedules are running)
+    //   page   - Library: a left column (search, what to show, sort) beside the game cards;
+    //            Schedules: every saved schedule and the queue (SchedulesView)
     internal partial class GamePicker
     {
-        // A panel that paints through a back buffer, so children moving inside it don't flicker.
-        private sealed class BufferedPanel : Panel
-        {
-            public BufferedPanel()
-            {
-                this.SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint, true);
-            }
-        }
-
         private SearchBox _SearchBox;
+        private Label _TitleLabel;
         private Label _SubtitleLabel;
-        private AddGameBox _AddGameBox;
         private System.Windows.Forms.Timer _MessageTimer;
         private string _HeaderMessage;
+        private bool _HeaderMessageIsError;
+        private PivotBar _Pivot;
+        private Control _LibraryPage;
+        private SchedulesView _Schedules;
+        private MenuFlyout _Menu;
+        private ModernButton _MenuButton;
+        private ThemeFlyout _ThemeFlyout;
+        private ModernCheckBox _ShowGames, _ShowDemos, _ShowMods, _ShowOther, _HideCompletedBox, _HideNoAchievementsBox;
+        private LinkLabel _ResetFilters;
+        private ProgressMeter _AccountMeter;
 
         // The library order: name A to Z / Z to A, or completion either way, with a tick on the
         // current one. Laid out like the theme menu: every row has an icon, so all rows share one
@@ -131,30 +132,6 @@ namespace SAM.Picker
             }
         }
 
-        private ModernButton CreateFilterChip(string text, ToolStripMenuItem source)
-        {
-            var chip = new ModernButton
-            {
-                Text = text,
-                Kind = ButtonKind.Chip,
-                Checked = source.Checked,
-                Anchor = AnchorStyles.Left,
-            };
-            chip.Click += (sender, e) => source.Checked = chip.Checked;
-            source.CheckedChanged += (sender, e) => chip.Checked = source.Checked;
-            return chip;
-        }
-
-        private static ModernButton CreateIconButton(string glyph, string fallbackText)
-        {
-            return new ModernButton
-            {
-                Kind = ButtonKind.Subtle,
-                Glyph = glyph,
-                Text = Theme.HasGlyphs ? "" : fallbackText,
-            };
-        }
-
         // Validates an app ID typed into the Add game box and adds the game. Returns null on
         // success, or a message for the user.
         private string TryAddGame(string text)
@@ -179,7 +156,13 @@ namespace SAM.Picker
             if (this._HeaderMessage != null)
             {
                 this._SubtitleLabel.Text = this._HeaderMessage;
-                this._SubtitleLabel.ForeColor = Theme.Current.Danger;
+                this._SubtitleLabel.ForeColor = this._HeaderMessageIsError ? Theme.Current.Danger : Theme.Current.TextMuted;
+                return;
+            }
+            if (this._Pivot != null && this.OnLibraryTab == false)
+            {
+                this._SubtitleLabel.Text = this._Schedules.Summary;
+                this._SubtitleLabel.ForeColor = Theme.Current.TextMuted;
                 return;
             }
 
@@ -215,8 +198,8 @@ namespace SAM.Picker
 
         private void ColorUpdateLink()
         {
-            this._UpdateLink.LinkColor = Theme.Current.Accent;
-            this._UpdateLink.ActiveLinkColor = Theme.Current.Accent;
+            this._UpdateLink.LinkColor = Theme.Current.Link;
+            this._UpdateLink.ActiveLinkColor = Theme.Current.Link;
             this._UpdateLink.ForeColor = Theme.Current.TextMuted;
         }
 
@@ -234,10 +217,18 @@ namespace SAM.Picker
             this._UpdateLink.Visible = false;
         }
 
-        // Shows a message in red under the title for a few seconds.
-        private void ShowHeaderMessage(string message)
+        // Shows a message under the title for a few seconds (in red for an error), and reads it
+        // out to screen readers.
+        private void ShowHeaderMessage(string message) => this.ShowHeaderMessage(message, error: true);
+
+        private void ShowHeaderMessage(string message, bool error)
         {
             this._HeaderMessage = message;
+            this._HeaderMessageIsError = error;
+            if (error)
+            {
+                Announce.Important(this, message);
+            }
             this.UpdateSubtitle();
             this._MessageTimer.Stop();
             this._MessageTimer.Start();
@@ -256,19 +247,258 @@ namespace SAM.Picker
             }
         }
 
+        // A filter option bound to one of the old menu items, which the filtering still reads.
+        private static ModernCheckBox CreateFilter(string text, ToolStripMenuItem source)
+        {
+            var box = new ModernCheckBox { Text = text, Checked = source.Checked };
+            box.CheckedChanged += (sender, e) => source.Checked = box.Checked;
+            source.CheckedChanged += (sender, e) => box.Checked = source.Checked;
+            return box;
+        }
+
+        private static void SizeFilter(ModernCheckBox box)
+        {
+            box.AutoSize = false;
+            box.Size = new Size(PaneCard.InnerWidth, Theme.S(32));
+            box.Margin = Padding.Empty;
+        }
+
+        private bool FiltersAreDefault =>
+            this._FilterGamesMenuItem.Checked && !this._FilterDemosMenuItem.Checked &&
+            !this._FilterModsMenuItem.Checked && !this._FilterJunkMenuItem.Checked &&
+            !this._HideCompleted && !this._HideNoAchievements;
+
+        // Called after every filtering: the counts beside each option, and Reset filters.
+        private void UpdateFilterCounts()
+        {
+            if (this._ShowGames == null)
+            {
+                return;
+            }
+            string Count(string type) =>
+                (this._TypeCounts.TryGetValue(type, out int count) ? count : 0).ToString("N0", CultureInfo.CurrentCulture);
+            this._ShowGames.Trailing = Count("normal");
+            this._ShowDemos.Trailing = Count("demo");
+            this._ShowMods.Trailing = Count("mod");
+            this._ShowOther.Trailing = Count("junk");
+            this._HideCompletedBox.Trailing = this._CompletedCount.ToString("N0", CultureInfo.CurrentCulture);
+            this._HideNoAchievementsBox.Trailing = this._NoAchievementsCount.ToString("N0", CultureInfo.CurrentCulture);
+            this._ResetFilters.Visible = this.FiltersAreDefault == false;
+
+            this._AccountMeter.Set(this._AccountUnlocked, this._AccountTotal);
+            int perfect = this._CompletedCount;
+            this._AccountMeter.Note = this._GamesWithProgress == 0
+                ? "Open a game to count its achievements."
+                : $"{(perfect == 1 ? "1 game" : perfect.ToString("N0", CultureInfo.CurrentCulture) + " games")} complete, of {this._GamesWithProgress:N0} with known progress";
+        }
+
+        private void ResetFilters()
+        {
+            this._FilterGamesMenuItem.Checked = true;
+            this._FilterDemosMenuItem.Checked = false;
+            this._FilterModsMenuItem.Checked = false;
+            this._FilterJunkMenuItem.Checked = false;
+            this.HideCompleted = false;
+            this.HideNoAchievements = false;
+            this._HideCompletedBox.Checked = false;
+            this._HideNoAchievementsBox.Checked = false;
+            Announce.Polite(this, "Filters reset. " + this._PickerStatusLabel.Text);
+        }
+
+        // Switches to the Schedules tab (used to open a separate window).
+        internal void ShowSchedules() => this._Pivot.SelectedIndex = 1;
+
+        private bool OnLibraryTab => this._Pivot.SelectedIndex == 0;
+
+        private void ShowTab(int index)
+        {
+            bool library = index == 0;
+            this._LibraryPage.Visible = library;
+            this._Schedules.Visible = library == false;
+            this._TitleLabel.Text = library ? "Library" : "Schedules";
+            Settings.WriteInt(AppPaths.LibraryTabSetting, index);
+            this.UpdateSubtitle();
+            if (this.ContainsFocus == true)
+            {
+                if (library)
+                {
+                    this._GameGrid.Focus();
+                }
+                else
+                {
+                    this._Schedules.FocusList();
+                }
+            }
+        }
+
+        // The first launch only: what SAM does, in three steps.
+        private PaneCard CreateWelcomeCard()
+        {
+            var card = new PaneCard("Welcome to SAM") { Tone = CardTone.Info };
+            card.Heading.Tag = null; // full-strength heading
+            card.Add(Pane.Text("1. Pick a game to see its achievements.", muted: false));
+            card.Add(Pane.Text("2. Tick or untick them; nothing reaches Steam until you press Commit.", muted: false));
+            card.Add(Pane.Text("3. Schedules can unlock them at another player's pace.", muted: false));
+            var gotIt = new ModernButton { Text = "Got it", Kind = ButtonKind.Primary, Margin = new Padding(0, 0, Theme.S(12), 0) };
+            gotIt.Click += (sender, e) =>
+            {
+                Settings.Write(AppPaths.WelcomeSeenSetting, "1");
+                card.Parent?.Controls.Remove(card);
+                card.Dispose();
+                this._SearchBox.Focus();
+            };
+            var help = Pane.Link("Open help (F1)", () => HelpLinks.Open(this, HelpLinks.Library));
+            help.Margin = new Padding(0, Theme.S(8), 0, 0);
+            card.Add(Pane.Row(gotIt, help));
+            return card;
+        }
+
+        private Control CreateLibraryPage(ToolTip tips)
+        {
+            var column = Pane.Column();
+
+            // How far the whole account has got.
+            var account = new PaneCard();
+            this._AccountMeter = account.Add(new ProgressMeter { Noun = "achievements" });
+            this._AccountMeter.Note = " ";
+            column.Controls.Add(account);
+
+            if (Settings.Read(AppPaths.WelcomeSeenSetting) == null)
+            {
+                column.Controls.Add(this.CreateWelcomeCard());
+            }
+
+            // --- Search
+            this._SearchBox = new SearchBox
+            {
+                Width = Pane.Width,
+                Font = Theme.MakeFont(10f),
+                Margin = new Padding(0, 0, 0, Theme.S(12)),
+                Placeholder = "Search name or app ID",
+                AccessibleName = "Search your library by name or app ID",
+            };
+            this._SearchBox.TextChanged += (sender, e) =>
+            {
+                this._SearchTimer.Stop();
+                this._SearchTimer.Start();
+            };
+            this._SearchBox.KeyDown += (sender, e) =>
+            {
+                switch (e.KeyCode)
+                {
+                    case Keys.Down:
+                        this._GameGrid.Focus();
+                        e.SuppressKeyPress = true;
+                        break;
+                    case Keys.Enter:
+                        this.OnSearchEnter();
+                        e.SuppressKeyPress = true;
+                        break;
+                    case Keys.Escape:
+                        this._SearchBox.Text = "";
+                        e.SuppressKeyPress = true;
+                        break;
+                }
+            };
+            column.Controls.Add(this._SearchBox);
+
+            // --- What to show
+            var filters = new PaneCard("Show");
+            this._ShowGames = CreateFilter("Games", this._FilterGamesMenuItem);
+            this._ShowDemos = CreateFilter("Demos", this._FilterDemosMenuItem);
+            this._ShowMods = CreateFilter("Mods", this._FilterModsMenuItem);
+            this._ShowOther = CreateFilter("Other", this._FilterJunkMenuItem);
+            tips.SetToolTip(this._ShowOther, "Tools, soundtracks, videos and other apps Steam lists");
+            this._HideCompletedBox = new ModernCheckBox { Text = "Completed games", Checked = this.HideCompleted };
+            this._HideCompletedBox.CheckedChanged += (sender, e) => this.HideCompleted = this._HideCompletedBox.Checked;
+            tips.SetToolTip(this._HideCompletedBox, "Hide games with every achievement unlocked");
+            this._HideNoAchievementsBox = new ModernCheckBox { Text = "Games without achievements", Checked = this.HideNoAchievements };
+            this._HideNoAchievementsBox.CheckedChanged += (sender, e) => this.HideNoAchievements = this._HideNoAchievementsBox.Checked;
+            tips.SetToolTip(this._HideNoAchievementsBox, "Hide games Steam lists without any achievements");
+            foreach (var box in new[] { this._ShowGames, this._ShowDemos, this._ShowMods, this._ShowOther })
+            {
+                SizeFilter(box);
+                filters.Add(box);
+            }
+            var hideHeading = filters.Add(new Label
+            {
+                Text = "Hide",
+                AutoSize = true,
+                Tag = "muted",
+                Font = Theme.MakeFont(9f, FontStyle.Bold),
+                Margin = new Padding(0, Theme.S(12), 0, Theme.S(6)),
+            });
+            foreach (var box in new[] { this._HideCompletedBox, this._HideNoAchievementsBox })
+            {
+                SizeFilter(box);
+                box.AccessibleName = "Hide " + box.Text.ToLower(CultureInfo.CurrentCulture);
+                filters.Add(box);
+            }
+            this._ResetFilters = filters.Add(Pane.Link("Reset filters", this.ResetFilters));
+            this._ResetFilters.Margin = new Padding(0, Theme.S(8), 0, 0);
+            column.Controls.Add(filters);
+
+            // --- Sort
+            var sortCard = new PaneCard("Sort by");
+            var sortButton = sortCard.Add(new ModernButton
+            {
+                Chevron = true,
+                LeftAligned = true,
+                AutoSize = false,
+                Size = new Size(PaneCard.InnerWidth, Theme.S(34)),
+                Margin = Padding.Empty,
+            });
+            void ShowSort()
+            {
+                sortButton.Text = LibrarySorting.Label(this.Sort);
+                sortButton.AccessibleName = "Sort by: " + sortButton.Text;
+            }
+            ShowSort();
+            SortFlyout sortFlyout = null;
+            sortButton.Click += (sender, e) =>
+            {
+                sortFlyout ??= new SortFlyout(() => this.Sort, sort =>
+                {
+                    this.Sort = sort;
+                    ShowSort();
+                });
+                sortFlyout.ShowNear(sortButton);
+            };
+            this.FormClosed += (sender, e) => sortFlyout?.Dispose();
+            column.Controls.Add(sortCard);
+
+            // --- The cards, filling the rest (no right margin, so the scrollbar meets the edge)
+            this._GameGrid.VisibleRangeChanged += this.OnGridVisibleRangeChanged;
+            this.Controls.Remove(this._GameGrid);
+            this._GameGrid.Dock = DockStyle.Fill;
+            this._GameGrid.Margin = Padding.Empty;
+            this._GameGrid.AccessibleName = "Games";
+
+            var page = new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty };
+            // The grid keeps its own margin round the cards, and its scroll bar meets the window's edge.
+            var gridHost = Pane.ContentHost(toRightEdge: true, inset: GameGrid.OuterPadding);
+            gridHost.Padding = new Padding(gridHost.Padding.Left, gridHost.Padding.Top, Pane.Edge - GameGrid.OuterPadding, 0);
+            gridHost.Controls.Add(this._GameGrid);
+            page.Controls.Add(gridHost);
+            page.Controls.Add(column);
+            this.ClearFocusOnClick(column);
+            return page;
+        }
+
         private void InitializeModernUI()
         {
             this.SuspendLayout();
             var tips = new ToolTip(this.components);
 
-            // The old toolbars and status bar are replaced by the header below; their items are
+            // The old toolbars and status bar are replaced by the layout below; their items are
             // still used by the existing logic.
             this._PickerToolStrip.Items.Clear();
             this.Controls.Remove(this._PickerToolStrip);
             this._PickerStatusStrip.Visible = false;
+            this.Text = "Steam Achievement Manager";
 
-            // --- Title and live count
-            var title = new Label
+            // --- Title, live count and the update notice
+            this._TitleLabel = new Label
             {
                 Text = "Library",
                 AutoSize = true,
@@ -279,16 +509,17 @@ namespace SAM.Picker
             {
                 AutoSize = true,
                 Tag = "muted",
-                Margin = Padding.Empty,
+                UseMnemonic = false,
+                Margin = new Padding(Theme.S(4), 0, 0, 0), // in line with the title's first letter
             };
             var titleStack = new FlowLayoutPanel
             {
                 FlowDirection = FlowDirection.TopDown,
                 WrapContents = false,
                 AutoSize = true,
-                Margin = new Padding(0, 0, 0, Theme.S(16)),
+                Margin = Padding.Empty,
             };
-            titleStack.Controls.Add(title);
+            titleStack.Controls.Add(this._TitleLabel);
             titleStack.Controls.Add(this._SubtitleLabel);
 
             // A newer release on GitHub (see UpdateCheck): hidden until there is one.
@@ -319,301 +550,156 @@ namespace SAM.Picker
                 this.ColorUpdateLink();
             };
 
-            // --- Filter chips (left of the toolbar row)
-            var chips = new FlowLayoutPanel
+            // --- The "···" menu: everything used now and then
+            this._Menu = new MenuFlyout();
+            this._Menu.Add("Add game by app ID…", null, () =>
             {
-                AutoSize = true,
-                WrapContents = false,
-                Margin = Padding.Empty,
-                Anchor = AnchorStyles.Left,
-            };
-            chips.Controls.Add(this.CreateFilterChip("Games", this._FilterGamesMenuItem));
-            chips.Controls.Add(this.CreateFilterChip("Demos", this._FilterDemosMenuItem));
-            chips.Controls.Add(this.CreateFilterChip("Mods", this._FilterModsMenuItem));
-            chips.Controls.Add(this.CreateFilterChip("Other", this._FilterJunkMenuItem));
-
-            // Hide completed: spaced like the type chips beside it.
-            var hideCompletedChip = new ModernButton
+                this._Pivot.SelectedIndex = 0;
+                this._SearchBox.Text = "";
+                this._SearchBox.Focus();
+                this.ShowHeaderMessage("Type the app ID in the search box and press Enter.", error: false);
+            });
+            this._Menu.Add("Reload library", "F5", () => this.OnRefresh(this, EventArgs.Empty),
+                enabled: () => this._RefreshGamesButton.Enabled);
+            this._Menu.AddSeparator();
+            this._Menu.Add("Theme…", null, () =>
             {
-                Text = "Hide completed",
-                Kind = ButtonKind.Chip,
-                Checked = this.HideCompleted,
-                Anchor = AnchorStyles.Left,
-            };
-            hideCompletedChip.Click += (sender, e) => this.HideCompleted = hideCompletedChip.Checked;
-            tips.SetToolTip(hideCompletedChip, "Hide games with every achievement unlocked");
-            chips.Controls.Add(hideCompletedChip);
-
-            var hideNoAchievementsChip = new ModernButton
+                this._ThemeFlyout ??= new ThemeFlyout();
+                this._ThemeFlyout.ShowNear(this._MenuButton);
+            });
+            this._Menu.Add("Help", "F1", () => this.OpenHelp());
+            this._Menu.Add("Keyboard shortcuts", "Ctrl+/", () => this.ShowShortcuts());
+            this._MenuButton = this._Menu.CreateButton();
+            this._MenuButton.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            this._MenuButton.Margin = new Padding(0, Theme.S(4), 0, 0);
+            tips.SetToolTip(this._MenuButton, "Add a game, reload, theme and help");
+            this.FormClosed += (sender, e) =>
             {
-                Text = "Hide no achievements",
-                Kind = ButtonKind.Chip,
-                Checked = this.HideNoAchievements,
-                Anchor = AnchorStyles.Left,
-            };
-            hideNoAchievementsChip.Click += (sender, e) => this.HideNoAchievements = hideNoAchievementsChip.Checked;
-            tips.SetToolTip(hideNoAchievementsChip, "Hide games Steam lists without any achievements");
-            chips.Controls.Add(hideNoAchievementsChip);
-
-            // --- Search (right of the chips)
-            int searchWidth = Theme.S(340);
-            this._SearchBox = new SearchBox
-            {
-                Width = searchWidth,
-                Font = Theme.MakeFont(10f),
-                Anchor = AnchorStyles.Right,
-                Margin = new Padding(Theme.S(16), 0, Theme.S(8), 0),
-                Placeholder = "Search by name or app ID",
-            };
-            this._SearchBox.TextChanged += (sender, e) =>
-            {
-                this._SearchTimer.Stop();
-                this._SearchTimer.Start();
-            };
-            this._SearchBox.KeyDown += (sender, e) =>
-            {
-                switch (e.KeyCode)
-                {
-                    case Keys.Down:
-                        this._GameGrid.Focus();
-                        e.SuppressKeyPress = true;
-                        break;
-                    case Keys.Enter:
-                        this.OnSearchEnter();
-                        e.SuppressKeyPress = true;
-                        break;
-                    case Keys.Escape:
-                        this._SearchBox.Text = "";
-                        e.SuppressKeyPress = true;
-                        break;
-                }
+                this._Menu.Dispose();
+                this._ThemeFlyout?.Dispose();
             };
 
-            // --- Add game: a button that expands into an App ID field. Search and Add game share one
-            // fixed-width slot and the animation only moves the split between them, so nothing
-            // outside the slot (chips, Refresh, Theme) is laid out again while it runs.
-            this._AddGameBox = new AddGameBox
-            {
-                Font = Theme.MakeFont(10f),
-                TryAdd = this.TryAddGame,
-            };
-            this._AddGameBox.SetToolTip(tips);
-            this._AddGameBox.Error += this.ShowHeaderMessage;
-
-            int gap = Theme.S(8);
-            int rowHeight = Theme.S(36);
-            var searchSlot = new BufferedPanel
-            {
-                Size = new Size(searchWidth + gap + this._AddGameBox.CollapsedWidth, rowHeight),
-                Anchor = AnchorStyles.Right,
-                Margin = new Padding(Theme.S(16), 0, Theme.S(8), 0),
-            };
-            this._SearchBox.Margin = Padding.Empty;
-            this._SearchBox.Anchor = AnchorStyles.Top | AnchorStyles.Left;
-            this._SearchBox.RightInset = gap;
-            this._AddGameBox.Anchor = AnchorStyles.Top | AnchorStyles.Left;
-            searchSlot.Controls.Add(this._AddGameBox);
-            searchSlot.Controls.Add(this._SearchBox);
-            searchSlot.Controls.SetChildIndex(this._SearchBox, 0); // on top, covering the add box
-
-            // The add box never moves: it sits at its full width against the right of the slot.
-            // The search box lies on top of it and only its width changes, uncovering the add box's
-            // field as it shrinks and covering it again as it grows (its gap is part of it).
-            void PlaceAddGameBox() =>
-                this._AddGameBox.SetBounds(searchSlot.Width - this._AddGameBox.ExpandedWidth, 0, this._AddGameBox.ExpandedWidth, rowHeight);
-            void LayoutSearch() =>
-                this._SearchBox.SetBounds(0, 0, Math.Max(Theme.S(120), searchSlot.Width - this._AddGameBox.RevealWidth), rowHeight);
-            PlaceAddGameBox();
-            LayoutSearch();
-            this._AddGameBox.RevealChanged += (sender, e) => LayoutSearch();
-
-            // --- Sort: shows the current order; opens the order menu
-            var sortButton = new ModernButton
-            {
-                Kind = ButtonKind.Subtle,
-                Glyph = Glyph.Sort,
-                LeftAligned = true,
-            };
-            // A fixed width (the longest label's), so changing the order doesn't resize the button
-            // and shift the search box beside it.
-            int sortWidth = 0;
-            foreach (LibrarySort sort in Enum.GetValues(typeof(LibrarySort)))
-            {
-                sortButton.Text = LibrarySorting.ShortLabel(sort);
-                sortWidth = Math.Max(sortWidth, sortButton.GetPreferredSize(Size.Empty).Width);
-            }
-            int sortHeight = sortButton.GetPreferredSize(Size.Empty).Height;
-            sortButton.AutoSize = false;
-
-            // In a narrow window the button drops its label and shows just the icon (see FitHeader).
-            bool sortCompact = false;
-            void ShowSort()
-            {
-                string label = LibrarySorting.ShortLabel(this.Sort);
-                sortButton.Text = sortCompact ? "" : label;
-                sortButton.LeftAligned = sortCompact == false;
-                sortButton.Size = sortCompact ? new Size(sortHeight, sortHeight) : new Size(sortWidth, sortHeight);
-                tips.SetToolTip(sortButton, "Sort your library (" + label + ")");
-            }
-            ShowSort();
-
-            SortFlyout sortFlyout = null;
-            sortButton.Click += (sender, e) =>
-            {
-                sortFlyout ??= new SortFlyout(() => this.Sort, sort =>
-                {
-                    this.Sort = sort;
-                    ShowSort();
-                });
-                sortFlyout.ShowNear(sortButton);
-            };
-            this.FormClosed += (sender, e) => sortFlyout?.Dispose();
-
-            // --- Schedules: every saved schedule and the queue
-            var schedulesButton = CreateIconButton(Glyph.Schedule, "Schedules");
-            tips.SetToolTip(schedulesButton, "Schedules");
-            schedulesButton.Click += (sender, e) => this.ShowSchedules();
-
-            // --- Refresh (spins while the library reloads) and Theme
-            var refreshButton = CreateIconButton(Glyph.Refresh, "Refresh");
-            var themeButton = CreateIconButton(Glyph.Palette, "Theme");
-            themeButton.Margin = Padding.Empty;
-            tips.SetToolTip(refreshButton, "Reload your library");
-            tips.SetToolTip(themeButton, "Theme");
-
-            void SyncRefresh()
-            {
-                bool idle = this._RefreshGamesButton.Enabled;
-                refreshButton.Enabled = idle;
-                refreshButton.Spinning = idle == false;
-                tips.SetToolTip(refreshButton, idle ? "Reload your library" : "Loading your library...");
-            }
-            SyncRefresh();
-            this._RefreshGamesButton.EnabledChanged += (sender, e) => SyncRefresh();
-            refreshButton.Click += (sender, e) => this.OnRefresh(sender, e);
-
-            ThemeFlyout themeFlyout = null;
-            themeButton.Click += (sender, e) =>
-            {
-                themeFlyout ??= new ThemeFlyout();
-                themeFlyout.ShowNear(themeButton);
-            };
-            this.FormClosed += (sender, e) => themeFlyout?.Dispose();
-
-            var actions = new FlowLayoutPanel
-            {
-                AutoSize = true,
-                WrapContents = false,
-                Margin = Padding.Empty,
-                Anchor = AnchorStyles.Right,
-            };
-            actions.Controls.AddRange(new Control[] { schedulesButton, sortButton, refreshButton, themeButton });
-
-            // --- Header grid: title on its own row; chips | search | actions on the next.
             var header = new TableLayoutPanel
             {
-                Dock = DockStyle.Fill,
+                Dock = DockStyle.Top,
                 AutoSize = true,
-                ColumnCount = 3,
-                RowCount = 2,
+                ColumnCount = 2,
+                RowCount = 1,
                 Margin = Padding.Empty,
-                Padding = new Padding(Theme.S(24), Theme.S(20), Theme.S(24), Theme.S(16)),
+                Padding = new Padding(Pane.TitleInset, Theme.S(18), Pane.Edge, Theme.S(6)),
             };
             header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            header.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            header.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             header.Controls.Add(titleStack, 0, 0);
-            header.SetColumnSpan(titleStack, 3);
-            header.Controls.Add(chips, 0, 1);
-            header.Controls.Add(searchSlot, 1, 1);
-            header.Controls.Add(actions, 2, 1);
+            header.Controls.Add(this._MenuButton, 1, 0);
 
-            // --- Page: header, divider, grid (no side margin, so the scrollbar meets the edge)
-            this._GameGrid.VisibleRangeChanged += this.OnGridVisibleRangeChanged;
+            // --- Tabs
+            this._Pivot = new PivotBar("Library", "Schedules")
+            {
+                Dock = DockStyle.Top,
+                AccessibleName = "Library pages",
+            };
+            var pivotHost = new Panel { Dock = DockStyle.Top, Height = this._Pivot.Height, Padding = new Padding(Pane.Edge - PivotBar.TextInset, 0, 0, 0) };
+            pivotHost.Controls.Add(this._Pivot);
 
-            var root = new TableLayoutPanel
+            // --- Pages
+            this._LibraryPage = this.CreateLibraryPage(tips);
+            this._Schedules = new SchedulesView(this._SteamClient.SteamUser.GetSteamId(), this.NameOf)
             {
                 Dock = DockStyle.Fill,
-                ColumnCount = 1,
-                RowCount = 3,
-                Margin = Padding.Empty,
+                Visible = false,
             };
-            // One column as wide as the window: without it the column sizes to the header's widest
-            // layout, so the header never narrows (see FitHeader) and its right end is cut off.
-            root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 1));
-            root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            this._Schedules.SummaryChanged += (sender, e) =>
+            {
+                this._Pivot.SetBadge(1, this._Schedules.RunningCount > 0 ? $"{this._Schedules.RunningCount} running" : null);
+                this.UpdateSubtitle();
+            };
+            this._Pivot.SetBadge(1, this._Schedules.RunningCount > 0 ? $"{this._Schedules.RunningCount} running" : null);
+            var pages = new Panel { Dock = DockStyle.Fill };
+            pages.Controls.Add(this._LibraryPage);
+            pages.Controls.Add(this._Schedules);
 
-            this.Controls.Remove(this._GameGrid);
-            this._GameGrid.Dock = DockStyle.Fill;
-            this._GameGrid.Margin = Padding.Empty;
-            root.Controls.Add(header, 0, 0);
-            root.Controls.Add(new Separator { Dock = DockStyle.Fill }, 0, 1);
-            root.Controls.Add(this._GameGrid, 0, 2);
-            this.Controls.Add(root);
-            this.Controls.SetChildIndex(root, 0);
-
+            this.Controls.Add(pages);
+            this.Controls.Add(new Separator { Dock = DockStyle.Top });
+            this.Controls.Add(pivotHost);
+            this.Controls.Add(header);
+            this.Controls.SetChildIndex(pages, 0);
             this.ClearFocusOnClick(header);
-            this.ClearFocusOnClick(root);
+
+            this._Pivot.SelectedIndexChanged += (sender, e) => this.ShowTab(this._Pivot.SelectedIndex);
+            int lastTab = Settings.ReadInt(AppPaths.LibraryTabSetting, 0);
+            if (lastTab == 1)
+            {
+                this._Pivot.SelectedIndex = 1;
+                this.ShowTab(1);
+            }
+            else
+            {
+                this.ShowTab(0);
+            }
 
             this.StartPosition = FormStartPosition.CenterScreen;
-            this.ClientSize = new Size(Theme.S(1040), Theme.S(720));
-            this.MinimumSize = new Size(Theme.S(860), Theme.S(460));
+            this.MinimumSize = new Size(Theme.S(860), Theme.S(520));
+            this.ClientSize = new Size(Theme.S(1120), Theme.S(740));
+            Settings.RememberSize(this, AppPaths.LibraryWindowSetting);
+            this.KeyPreview = true;
             this.ResumeLayout(true);
 
-            // --- Narrow windows: the toolbar row gives way in steps, so nothing is pushed off the
-            // edge. First the search slot narrows (never so far that the expanded Add game box is
-            // cut off), then the Sort button drops its label. The window can't be made narrower
-            // than the row at its most compact.
-            int slotMax = searchSlot.Width;
-            int slotMin = Math.Min(slotMax, this._AddGameBox.ExpandedWidth + gap + Theme.S(120));
-            int ActionsWidth(bool compact)
+            this.Shown += (sender, e) =>
             {
-                int width = actions.Padding.Horizontal;
-                foreach (Control control in actions.Controls)
+                if (this.OnLibraryTab)
                 {
-                    int controlWidth = control == sortButton ? (compact ? sortHeight : sortWidth) : control.Width;
-                    width += controlWidth + control.Margin.Horizontal;
+                    this._SearchBox.Focus();
                 }
-                return width;
-            }
-            int FixedWidth() =>
-                header.Padding.Horizontal + chips.PreferredSize.Width + chips.Margin.Horizontal +
-                searchSlot.Margin.Horizontal + actions.Margin.Horizontal;
-
-            void FitHeader()
-            {
-                int room = header.ClientSize.Width - FixedWidth();
-                bool compact = room < slotMin + ActionsWidth(false);
-                int slot = Math.Max(slotMin, Math.Min(slotMax, room - ActionsWidth(compact)));
-
-                header.SuspendLayout();
-                if (compact != sortCompact)
+                else
                 {
-                    sortCompact = compact;
-                    ShowSort();
+                    this._Schedules.FocusList();
                 }
-                if (slot != searchSlot.Width)
-                {
-                    searchSlot.Width = slot;
-                    PlaceAddGameBox();
-                    LayoutSearch();
-                }
-                header.ResumeLayout(true);
-            }
-
-            int chrome = this.Width - this.ClientSize.Width;
-            this.MinimumSize = new Size(
-                Math.Max(this.MinimumSize.Width, FixedWidth() + slotMin + ActionsWidth(true) + chrome),
-                this.MinimumSize.Height);
-            header.SizeChanged += (sender, e) => FitHeader();
-            FitHeader();
-
-            this.Shown += (sender, e) => this._SearchBox.Focus();
+            };
             Theme.Attach(this);
+            this.UpdateFilterCounts();
+        }
+
+        private void OpenHelp() => HelpLinks.Open(this, this.OnLibraryTab ? HelpLinks.Library : HelpLinks.Schedules);
+
+        private void ShowShortcuts() => HelpLinks.ShowShortcuts(this,
+            "Ctrl+F\tSearch your library\n" +
+            "Enter\tOpen the selected game\n" +
+            "Esc\tClear the search\n" +
+            "F5\tReload your library\n" +
+            "Ctrl+1\tLibrary tab\n" +
+            "Ctrl+2\tSchedules tab\n" +
+            "F1\tHelp\n" +
+            "Ctrl+/\tThis list");
+
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            switch (keyData)
+            {
+                case Keys.Control | Keys.F:
+                    this._Pivot.SelectedIndex = 0;
+                    this._SearchBox.Focus();
+                    return true;
+                case Keys.F5:
+                    if (this._RefreshGamesButton.Enabled == true)
+                    {
+                        this.OnRefresh(this, EventArgs.Empty);
+                    }
+                    return true;
+                case Keys.Control | Keys.D1:
+                    this._Pivot.SelectedIndex = 0;
+                    return true;
+                case Keys.Control | Keys.D2:
+                    this._Pivot.SelectedIndex = 1;
+                    return true;
+                case Keys.F1:
+                    this.OpenHelp();
+                    return true;
+                case Keys.Control | Keys.OemQuestion:
+                    this.ShowShortcuts();
+                    return true;
+            }
+            return base.ProcessCmdKey(ref msg, keyData);
         }
     }
 }

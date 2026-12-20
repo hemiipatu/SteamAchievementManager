@@ -591,7 +591,7 @@ namespace SAM.Game
             }
             else
             {
-                this._GameStatusLabel.Text = $"Retrieved {achievementCount} achievements and {statCount} statistics.";
+                this._GameStatusLabel.Text = "Synced with Steam at " + DateTime.Now.ToString("t", CultureInfo.CurrentCulture);
             }
             this.EnableInput();
             this.TryAutoResumeSchedule();
@@ -652,6 +652,7 @@ namespace SAM.Game
 
                 this._SchedulePanel.AchievementUnlocked += this.OnScheduledAchievementUnlocked;
                 this._SchedulePanel.ShowRequested += this.ShowScheduleTab;
+                this._SchedulePanel.RunningChanged += this.UpdateScheduleBadge;
                 this._ScheduleWaitLabel.Visible = false;
                 this._ScheduleTabPage.Controls.Add(this._SchedulePanel);
             }
@@ -760,7 +761,7 @@ namespace SAM.Game
             try
             {
                 item.Checked = true;
-                item.SubItems[2].Text = info.UnlockTime.Value.ToString();
+                item.SubItems[2].Text = UnlockText(info.UnlockTime.Value);
             }
             finally
             {
@@ -880,6 +881,10 @@ namespace SAM.Game
             SAM.UI.AchievementProgress.Record(this._SteamClient.SteamUser.GetSteamId(), (uint)this._GameId, 0, 0);
         }
 
+        // "14 Sep 2026, 23:02".
+        private static string UnlockText(DateTime time) =>
+            time.ToString("d MMM yyyy", CultureInfo.CurrentCulture) + ", " + time.ToString("t", CultureInfo.CurrentCulture);
+
         // Rebuilds the displayed list from the cached state, applying the current filters.
         private void GetAchievements()
         {
@@ -937,7 +942,7 @@ namespace SAM.Game
                     }
 
                     item.SubItems.Add(info.UnlockTime.HasValue == true
-                        ? info.UnlockTime.Value.ToString()
+                        ? UnlockText(info.UnlockTime.Value)
                         : "");
 
                     info.ImageIndex = 0;
@@ -1203,6 +1208,7 @@ namespace SAM.Game
             }
             this._Statistics.ResetBindings();
             this.GetAchievements();
+            SAM.UI.Announce.Polite(this, "Changes discarded.");
         }
 
         // Bulk actions skip protected achievements (they can't be changed anyway), and leave
@@ -1236,6 +1242,9 @@ namespace SAM.Game
                     : $"Left {skipped} achievements locked: Steam won't unlock them (DLC not owned, or archived).";
             }
             this.UpdateSubtitle();
+            int pending = this.PendingChangeCount();
+            SAM.UI.Announce.Polite(this, pending == 0 ? "No changes waiting."
+                : pending == 1 ? "1 change not committed." : $"{pending} changes not committed.");
         }
 
         private void OnLockAll(object sender, EventArgs e) => this.SetAllAchievements(state => false);
@@ -1258,37 +1267,6 @@ namespace SAM.Game
             }
 
             return true;
-        }
-
-        private void OnStore(object sender, EventArgs e)
-        {
-            int achievements = this.StoreAchievements();
-            if (achievements < 0)
-            {
-                this.RefreshStats();
-                return;
-            }
-
-            int stats = this.StoreStatistics();
-            if (stats < 0)
-            {
-                this.RefreshStats();
-                return;
-            }
-
-            if (this.Store() == false)
-            {
-                this.RefreshStats();
-                return;
-            }
-
-            SAM.UI.ThemedMessageBox.Show(
-                this,
-                $"Stored {achievements} achievements and {stats} statistics.",
-                "Information",
-                MessageBoxButtons.OK,
-                MessageBoxIcon.Information);
-            this.RefreshStats();
         }
 
         private void OnStatDataError(object sender, DataGridViewDataErrorEventArgs e)

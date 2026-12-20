@@ -106,7 +106,7 @@ After closing SAM, a `data\` folder exists next to `SAM.Picker.exe`, and your th
 
 ### Check 4: Live Test
 
-Unlock one achievement, choose **Commit changes**, and check it on your Steam profile.
+Tick one locked achievement, choose **Commit 1 change** in the card on the left, confirm, and check it on your Steam profile. **Revert** in the same card puts it back within 5 minutes.
 
 ---
 
@@ -124,15 +124,15 @@ day); its link opens the release page.
 
 ## 🐛 Troubleshooting
 
-### Issue 1: "Steam is not running"
+### Issue 1: "Steam isn't running"
 
 **Cause:** The Steam client isn't running or isn't logged in.
 
-**Solution:** Start Steam, log in, and run SAM again.
+**Solution:** Choose **Start Steam** (or start it yourself) and log in. The library carries on by itself once Steam is ready.
 
 ---
 
-### Issue 2: "This tool declines to being run from the Steam directory"
+### Issue 2: "SAM can't run from inside the Steam folder"
 
 **Cause:** SAM is inside the Steam install folder.
 
@@ -152,7 +152,7 @@ day); its link opens the release page.
 
 **Solutions:**
 1. Check the internet connection; the cached list in `cache\games.xml` is used when the download fails
-2. Choose the refresh button (↻) in the picker
+2. Choose **Reload library** in the library's **···** menu, or press **F5**
 3. A card with a letter instead of a logo means no art could be loaded: SAM tries again a minute later if it failed for a moment, and after a day if Steam has none
 4. Delete `cache\logos` to download the logos again straight away
 

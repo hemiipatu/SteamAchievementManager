@@ -26,6 +26,15 @@ namespace SAM.UI
 
         public static string GroupBySetSetting => Path.Combine(Data, "group-by-dlc.txt");
 
+        // Set once the Library's welcome card has been closed.
+        public static string WelcomeSeenSetting => Path.Combine(Data, "welcome-seen.txt");
+
+        // Window sizes ("width,height,max|normal") and the last tab each window showed.
+        public static string LibraryWindowSetting => Path.Combine(Data, "library-window.txt");
+        public static string LibraryTabSetting => Path.Combine(Data, "library-tab.txt");
+        public static string GameWindowSetting => Path.Combine(Data, "game-window.txt");
+        public static string GameTabSetting => Path.Combine(Data, "game-tab.txt");
+
         public static string GameListCache => Path.Combine(Root, "cache", "games.xml");
 
         // Where earlier builds saved data: the per-user AppData folder, and before the data
