@@ -122,7 +122,7 @@ namespace SAM.Game
         // Commit: check, store, then offer Revert.
         private void OnStore(object sender, EventArgs e)
         {
-            if (this._StoreButton.Enabled == false)
+            if (this.InputEnabled == false)
             {
                 return;
             }
@@ -160,7 +160,7 @@ namespace SAM.Game
         private void OnRevert()
         {
             var commit = this._LastCommit;
-            if (commit == null || this.RevertTimeLeft <= TimeSpan.Zero || this._StoreButton.Enabled == false)
+            if (commit == null || this.RevertTimeLeft <= TimeSpan.Zero || this.InputEnabled == false)
             {
                 return;
             }
@@ -219,6 +219,6 @@ namespace SAM.Game
         }
 
         // A short message in the subtitle.
-        private void ShowStatus(string text) => this._GameStatusLabel.Text = text;
+        private void ShowStatus(string text) => this.Status = text;
     }
 }

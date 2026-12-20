@@ -178,9 +178,6 @@ namespace SAM.UI
         public void ShowNear(Control anchor) =>
             this.ShowNear(anchor.RectangleToScreen(anchor.ClientRectangle), anchor.FindForm());
 
-        public void ShowNear(ToolStripItem anchor) =>
-            this.ShowNear(anchor.Owner.RectangleToScreen(anchor.Bounds), anchor.Owner.FindForm());
-
         // Opens below the anchor, right edges aligned, kept on screen. Clicking the anchor again
         // while open closes it (the click first deactivates the flyout, so ignore an immediate reopen).
         public void ShowNear(Rectangle anchor, Form owner)

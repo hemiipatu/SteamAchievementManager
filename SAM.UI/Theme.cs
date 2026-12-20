@@ -49,7 +49,6 @@ namespace SAM.UI
 
             _Mode = Load();
             Current = Resolve();
-            ToolStripManager.Renderer = new ModernToolStripRenderer();
             SystemEvents.UserPreferenceChanged += (sender, e) =>
             {
                 // High contrast overrides the chosen mode, whichever it is.
@@ -280,8 +279,6 @@ namespace SAM.UI
 
         public static bool HasGlyphs => GlyphFontName != null;
 
-        public static int IconSize => S(18);
-
         #endregion
 
         #region native
@@ -501,10 +498,6 @@ namespace SAM.UI
                     StyleGrid(grid, back);
                     return;
 
-                case ToolStrip strip:
-                    StyleToolStrip(strip, back);
-                    return;
-
                 case TabControl tabs:
                     foreach (TabPage page in tabs.TabPages)
                     {
@@ -575,50 +568,6 @@ namespace SAM.UI
                 }
             }
             grid.Invalidate();
-        }
-
-        private static void StyleToolStrip(ToolStrip strip, Color back)
-        {
-            var p = Current;
-            strip.BackColor = back;
-            strip.ForeColor = p.Text;
-            strip.GripStyle = ToolStripGripStyle.Hidden;
-            if (strip is StatusStrip status)
-            {
-                status.SizingGrip = false;
-            }
-            else if (HasGlyphs == true)
-            {
-                strip.ImageScalingSize = new Size(IconSize, IconSize);
-            }
-            StyleItems(strip.Items);
-            strip.Invalidate();
-        }
-
-        private static void StyleItems(ToolStripItemCollection items)
-        {
-            var p = Current;
-            foreach (ToolStripItem item in items)
-            {
-                item.ForeColor = item is ToolStripStatusLabel ? p.TextMuted : p.Text;
-
-                if (item is ToolStripTextBox textBox)
-                {
-                    textBox.TextBox.BackColor = p.Surface;
-                    textBox.TextBox.ForeColor = p.Text;
-                    textBox.BorderStyle = BorderStyle.FixedSingle;
-                }
-                else if (item is ToolStripLabel label && label.Tag is string tag && tag == "muted")
-                {
-                    label.ForeColor = p.TextMuted;
-                }
-
-                if (item is ToolStripDropDownItem dropDown && dropDown.HasDropDownItems == true)
-                {
-                    dropDown.DropDown.BackColor = p.Surface;
-                    StyleItems(dropDown.DropDownItems);
-                }
-            }
         }
 
         #endregion

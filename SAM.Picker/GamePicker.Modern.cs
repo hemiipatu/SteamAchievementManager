@@ -145,14 +145,16 @@ namespace SAM.Picker
                 return $"App {id} isn't in your Steam library.";
             }
 
-            // Reuse the existing add logic (it reads the old text box).
-            this._AddGameTextBox.Text = text;
-            this.OnAddGame(this, EventArgs.Empty);
+            this.ShowOnlyGame(id);
             return null;
         }
 
         private void UpdateSubtitle()
         {
+            if (this._SubtitleLabel == null)
+            {
+                return; // the header isn't built yet
+            }
             if (this._HeaderMessage != null)
             {
                 this._SubtitleLabel.Text = this._HeaderMessage;
@@ -166,10 +168,10 @@ namespace SAM.Picker
                 return;
             }
 
-            string text = this._PickerStatusLabel.Text;
-            if (this._DownloadStatusLabel.Available == true)
+            string text = this.Status;
+            if (this.DownloadStatus != null)
             {
-                text += "  ·  " + this._DownloadStatusLabel.Text;
+                text += "  ·  " + this.DownloadStatus;
             }
             this._SubtitleLabel.Text = text;
             this._SubtitleLabel.ForeColor = Theme.Current.TextMuted;
@@ -248,11 +250,12 @@ namespace SAM.Picker
         }
 
         // A filter option bound to one of the old menu items, which the filtering still reads.
-        private static ModernCheckBox CreateFilter(string text, ToolStripMenuItem source)
+        // One of the Show options; the box itself holds the setting, and the list refilters
+        // when it changes.
+        private ModernCheckBox CreateFilter(string text, bool isChecked)
         {
-            var box = new ModernCheckBox { Text = text, Checked = source.Checked };
-            box.CheckedChanged += (sender, e) => source.Checked = box.Checked;
-            source.CheckedChanged += (sender, e) => box.Checked = source.Checked;
+            var box = new ModernCheckBox { Text = text, Checked = isChecked };
+            box.CheckedChanged += (sender, e) => this.RefreshGames();
             return box;
         }
 
@@ -264,8 +267,8 @@ namespace SAM.Picker
         }
 
         private bool FiltersAreDefault =>
-            this._FilterGamesMenuItem.Checked && !this._FilterDemosMenuItem.Checked &&
-            !this._FilterModsMenuItem.Checked && !this._FilterJunkMenuItem.Checked &&
+            this._ShowGames.Checked && !this._ShowDemos.Checked &&
+            !this._ShowMods.Checked && !this._ShowOther.Checked &&
             !this._HideCompleted && !this._HideNoAchievements;
 
         // Called after every filtering: the counts beside each option, and Reset filters.
@@ -294,15 +297,15 @@ namespace SAM.Picker
 
         private void ResetFilters()
         {
-            this._FilterGamesMenuItem.Checked = true;
-            this._FilterDemosMenuItem.Checked = false;
-            this._FilterModsMenuItem.Checked = false;
-            this._FilterJunkMenuItem.Checked = false;
+            this._ShowGames.Checked = true;
+            this._ShowDemos.Checked = false;
+            this._ShowMods.Checked = false;
+            this._ShowOther.Checked = false;
             this.HideCompleted = false;
             this.HideNoAchievements = false;
             this._HideCompletedBox.Checked = false;
             this._HideNoAchievementsBox.Checked = false;
-            Announce.Polite(this, "Filters reset. " + this._PickerStatusLabel.Text);
+            Announce.Polite(this, "Filters reset. " + this.Status);
         }
 
         // Switches to the Schedules tab (used to open a separate window).
@@ -404,10 +407,10 @@ namespace SAM.Picker
 
             // --- What to show
             var filters = new PaneCard("Show");
-            this._ShowGames = CreateFilter("Games", this._FilterGamesMenuItem);
-            this._ShowDemos = CreateFilter("Demos", this._FilterDemosMenuItem);
-            this._ShowMods = CreateFilter("Mods", this._FilterModsMenuItem);
-            this._ShowOther = CreateFilter("Other", this._FilterJunkMenuItem);
+            this._ShowGames = this.CreateFilter("Games", true);
+            this._ShowDemos = this.CreateFilter("Demos", false);
+            this._ShowMods = this.CreateFilter("Mods", false);
+            this._ShowOther = this.CreateFilter("Other", false);
             tips.SetToolTip(this._ShowOther, "Tools, soundtracks, videos and other apps Steam lists");
             this._HideCompletedBox = new ModernCheckBox { Text = "Completed games", Checked = this.HideCompleted };
             this._HideCompletedBox.CheckedChanged += (sender, e) => this.HideCompleted = this._HideCompletedBox.Checked;
@@ -489,12 +492,6 @@ namespace SAM.Picker
         {
             this.SuspendLayout();
             var tips = new ToolTip(this.components);
-
-            // The old toolbars and status bar are replaced by the layout below; their items are
-            // still used by the existing logic.
-            this._PickerToolStrip.Items.Clear();
-            this.Controls.Remove(this._PickerToolStrip);
-            this._PickerStatusStrip.Visible = false;
             this.Text = "Steam Achievement Manager";
 
             // --- Title, live count and the update notice
@@ -541,9 +538,6 @@ namespace SAM.Picker
                 this._HeaderMessage = null;
                 this.UpdateSubtitle();
             };
-            this._PickerStatusLabel.TextChanged += (sender, e) => this.UpdateSubtitle();
-            this._DownloadStatusLabel.TextChanged += (sender, e) => this.UpdateSubtitle();
-            this._DownloadStatusLabel.AvailableChanged += (sender, e) => this.UpdateSubtitle();
             Theme.Changed += (sender, e) =>
             {
                 this.UpdateSubtitle();
@@ -559,8 +553,7 @@ namespace SAM.Picker
                 this._SearchBox.Focus();
                 this.ShowHeaderMessage("Type the app ID in the search box and press Enter.", error: false);
             });
-            this._Menu.Add("Reload library", "F5", () => this.OnRefresh(this, EventArgs.Empty),
-                enabled: () => this._RefreshGamesButton.Enabled);
+            this._Menu.Add("Reload library", "F5", this.AddGames, enabled: () => this._LibraryLoading == false);
             this._Menu.AddSeparator();
             this._Menu.Add("Theme…", null, () =>
             {
@@ -681,9 +674,9 @@ namespace SAM.Picker
                     this._SearchBox.Focus();
                     return true;
                 case Keys.F5:
-                    if (this._RefreshGamesButton.Enabled == true)
+                    if (this._LibraryLoading == false)
                     {
-                        this.OnRefresh(this, EventArgs.Empty);
+                        this.AddGames();
                     }
                     return true;
                 case Keys.Control | Keys.D1:

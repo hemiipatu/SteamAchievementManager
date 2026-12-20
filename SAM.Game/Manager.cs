@@ -55,6 +55,54 @@ namespace SAM.Game
         private readonly List<Stats.AchievementInfo> _Achievements = new();
         private readonly System.Windows.Forms.Timer _FilterTimer;
 
+        // False while talking to Steam (loading or storing): Commit, Discard, Revert and Reload
+        // wait until it's done.
+        private bool _InputEnabled;
+
+        // The subtitle's two parts: the last status message, and how many icons are still
+        // loading (null when none).
+        private string _Status = "";
+        private string _DownloadStatus;
+
+        private bool InputEnabled
+        {
+            get => this._InputEnabled;
+            set
+            {
+                if (this._InputEnabled != value)
+                {
+                    this._InputEnabled = value;
+                    this.UpdateSubtitle();
+                }
+            }
+        }
+
+        private string Status
+        {
+            get => this._Status;
+            set
+            {
+                if (this._Status != value)
+                {
+                    this._Status = value;
+                    this.UpdateSubtitle();
+                }
+            }
+        }
+
+        private string DownloadStatus
+        {
+            get => this._DownloadStatus;
+            set
+            {
+                if (this._DownloadStatus != value)
+                {
+                    this._DownloadStatus = value;
+                    this.UpdateSubtitle();
+                }
+            }
+        }
+
         private readonly List<Stats.StatDefinition> _StatDefinitions = new();
 
         private readonly List<Stats.AchievementDefinition> _AchievementDefinitions = new();
@@ -81,7 +129,6 @@ namespace SAM.Game
             this.InitializeComponent();
 
             this._MainTabControl.SelectedTab = this._AchievementsTabPage;
-            //this.statisticsList.Enabled = this.checkBox1.Checked;
 
             this._AchievementImageList.Images.Add("Blank", new Bitmap(64, 64));
 
@@ -93,7 +140,7 @@ namespace SAM.Game
             this._StatisticsDataGridView.Columns[0].DataPropertyName = "DisplayName";
 
             this._StatisticsDataGridView.Columns.Add("value", "Value");
-            this._StatisticsDataGridView.Columns[1].ReadOnly = this._EnableStatsEditingCheckBox.Checked == false;
+            this._StatisticsDataGridView.Columns[1].ReadOnly = true; // until Edit values is turned on
             this._StatisticsDataGridView.Columns[1].Width = 90;
             this._StatisticsDataGridView.Columns[1].DataPropertyName = "Value";
 
@@ -189,16 +236,7 @@ namespace SAM.Game
             }
 
             int pending = this._IconQueue.Count + this._ActiveIconDownloads;
-            string text = $"loading {pending} icons";
-            if (this._DownloadStatusLabel.Text != text)
-            {
-                this._DownloadStatusLabel.Text = text;
-            }
-            // Available (not Visible): the status bar itself is hidden; the header shows this.
-            if (this._DownloadStatusLabel.Available != pending > 0)
-            {
-                this._DownloadStatusLabel.Available = pending > 0;
-            }
+            this.DownloadStatus = pending > 0 ? $"loading {pending} icons" : null;
         }
 
         private async void DownloadIcon(string key)
@@ -518,7 +556,7 @@ namespace SAM.Game
 
             if (param.Result != 1)
             {
-                this._GameStatusLabel.Text = StatsMessages.Refusal(param.Result);
+                this.Status = StatsMessages.Refusal(param.Result);
                 this.EnableInput();
                 return;
             }
@@ -529,12 +567,12 @@ namespace SAM.Game
                 {
                     // Not an error: remembered so the library can show the game has none.
                     this.RecordNoAchievements();
-                    this._GameStatusLabel.Text = NoAchievementsOrStats;
+                    this.Status = NoAchievementsOrStats;
                     this._AchievementListView.EmptyText = "This game has no achievements, and Steam has no stats for it.";
                 }
                 else
                 {
-                    this._GameStatusLabel.Text = "Steam's achievement and stats list for this game couldn't be read; try Refresh.";
+                    this.Status = "Steam's achievement and stats list for this game couldn't be read; try Refresh.";
                 }
                 this.EnableInput();
                 return;
@@ -547,7 +585,7 @@ namespace SAM.Game
             }
             catch (Exception e)
             {
-                this._GameStatusLabel.Text = "Error when handling achievements retrieval.";
+                this.Status = "Error when handling achievements retrieval.";
                 this.EnableInput();
                 SAM.UI.ThemedMessageBox.Show(
                     "Error when handling achievements retrieval:\n" + e,
@@ -563,7 +601,7 @@ namespace SAM.Game
             }
             catch (Exception e)
             {
-                this._GameStatusLabel.Text = "Error when handling stats retrieval.";
+                this.Status = "Error when handling stats retrieval.";
                 this.EnableInput();
                 SAM.UI.ThemedMessageBox.Show(
                     "Error when handling stats retrieval:\n" + e,
@@ -578,20 +616,20 @@ namespace SAM.Game
             if (this._AchievementDefinitions.Count == 0 && this._StatDefinitions.Count == 0)
             {
                 this.RecordNoAchievements();
-                this._GameStatusLabel.Text = NoAchievementsOrStats;
+                this.Status = NoAchievementsOrStats;
                 this._AchievementListView.EmptyText = "This game has no achievements, and Steam has no stats for it.";
             }
             else if (this._AchievementDefinitions.Count == 0)
             {
                 this.RecordNoAchievements();
                 this._AchievementListView.EmptyText = "This game has no achievements. Its stats are on the Statistics tab.";
-                this._GameStatusLabel.Text = statCount == 1
+                this.Status = statCount == 1
                     ? "This game has no achievements. Retrieved 1 statistic."
                     : $"This game has no achievements. Retrieved {statCount} statistics.";
             }
             else
             {
-                this._GameStatusLabel.Text = "Synced with Steam at " + DateTime.Now.ToString("t", CultureInfo.CurrentCulture);
+                this.Status = "Synced with Steam at " + DateTime.Now.ToString("t", CultureInfo.CurrentCulture);
             }
             this.EnableInput();
             this.TryAutoResumeSchedule();
@@ -615,9 +653,9 @@ namespace SAM.Game
                 return;
             }
 
-            if (this._AchievementDefinitions.Count == 0 || !this._StoreButton.Enabled)
+            if (this._AchievementDefinitions.Count == 0 || this.InputEnabled == false)
             {
-                this._ScheduleWaitLabel.Text = this._StoreButton.Enabled == true && this._AchievementDefinitions.Count == 0
+                this._ScheduleWaitLabel.Text = this.InputEnabled == true && this._AchievementDefinitions.Count == 0
                     ? "This game has no achievements to schedule."
                     : "The schedule opens once the game's achievements have loaded.";
                 return;
@@ -720,7 +758,7 @@ namespace SAM.Game
         // schedule needs them). The schedule opens in its tab first if it isn't open yet.
         private void CheckScheduleCommand(ulong accountId)
         {
-            if (this._AchievementDefinitions.Count == 0 || this._StoreButton.Enabled == false)
+            if (this._AchievementDefinitions.Count == 0 || this.InputEnabled == false)
             {
                 return; // not loaded yet (or nothing to schedule); the command waits
             }
@@ -820,7 +858,7 @@ namespace SAM.Game
                 return;
             }
 
-            this._GameStatusLabel.Text = "Retrieving stat information...";
+            this.Status = "Retrieving stat information...";
             this.DisableInput();
         }
 
@@ -892,8 +930,8 @@ namespace SAM.Game
                 ? this._AchievementSearch.Text.Trim()
                 : null;
 
-            bool wantLocked = this._DisplayLockedOnlyButton.Checked == true;
-            bool wantUnlocked = this._DisplayUnlockedOnlyButton.Checked == true;
+            bool wantLocked = this._ChipLocked.Checked == true;
+            bool wantUnlocked = this._ChipUnlocked.Checked == true;
             this.UpdateGroupBySetChip();
 
             this._IsUpdatingAchievementList = true;
@@ -1147,17 +1185,9 @@ namespace SAM.Game
             return statistics.Count;
         }
 
-        private void DisableInput()
-        {
-            this._ReloadButton.Enabled = false;
-            this._StoreButton.Enabled = false;
-        }
+        private void DisableInput() => this.InputEnabled = false;
 
-        private void EnableInput()
-        {
-            this._ReloadButton.Enabled = true;
-            this._StoreButton.Enabled = true;
-        }
+        private void EnableInput() => this.InputEnabled = true;
 
         private void OnTimer(object sender, EventArgs e)
         {
@@ -1237,7 +1267,7 @@ namespace SAM.Game
             this._AchievementListView.Invalidate();
             if (skipped > 0)
             {
-                this._GameStatusLabel.Text = skipped == 1
+                this.Status = skipped == 1
                     ? "Left 1 achievement locked: Steam won't unlock it (DLC not owned, or archived)."
                     : $"Left {skipped} achievements locked: Steam won't unlock them (DLC not owned, or archived).";
             }
@@ -1291,9 +1321,11 @@ namespace SAM.Game
             }
         }
 
-        private void OnStatAgreementChecked(object sender, EventArgs e)
+        // The Edit values switch: value cells become inputs while it's on.
+        private void SetStatsEditing(bool on)
         {
-            this._StatisticsDataGridView.Columns[1].ReadOnly = this._EnableStatsEditingCheckBox.Checked == false;
+            this._StatisticsDataGridView.Columns[1].ReadOnly = on == false;
+            this._StatisticsDataGridView.Invalidate();
         }
 
         private void OnStatCellEndEdit(object sender, DataGridViewCellEventArgs e)
@@ -1387,30 +1419,5 @@ namespace SAM.Game
             return this._AchievementSets.Any(set => set.Id == id && set.IsArchived);
         }
 
-        private void OnDisplayUncheckedOnly(object sender, EventArgs e)
-        {
-            if ((sender as ToolStripButton).Checked == true)
-            {
-                this._DisplayLockedOnlyButton.Checked = false;
-            }
-
-            this.GetAchievements();
-        }
-
-        private void OnDisplayCheckedOnly(object sender, EventArgs e)
-        {
-            if ((sender as ToolStripButton).Checked == true)
-            {
-                this._DisplayUnlockedOnlyButton.Checked = false;
-            }
-
-            this.GetAchievements();
-        }
-
-        private void OnFilterUpdate(object sender, KeyEventArgs e)
-        {
-            this._FilterTimer.Stop();
-            this._FilterTimer.Start();
-        }
     }
 }
