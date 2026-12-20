@@ -575,18 +575,22 @@ namespace SAM.Game
 
             // Name and description.
             int textLeft = icon.Right + Theme.S(14);
-            int rightLeft = row.Right - RightColumn;
+            // The date column gives up width to the name in a narrow window.
+            int rightWidth = Math.Min(RightColumn, Math.Max(Theme.S(140), (row.Right - icon.Right) / 3));
+            int rightLeft = row.Right - rightWidth;
             int textWidth = Math.Max(Theme.S(40), rightLeft - textLeft - Theme.S(12));
             string description = item.SubItems.Count > 1 ? item.SubItems[1].Text : "";
             var titleRect = new Rectangle(textLeft, row.Top + Theme.S(12), textWidth, titleFont.Height + Theme.S(2));
             TextRenderer.DrawText(g, item.Text, titleFont, titleRect, p.Text,
                 TextFormatFlags.Left | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
-            var descriptionRect = new Rectangle(textLeft, titleRect.Bottom + Theme.S(2), textWidth, row.Bottom - titleRect.Bottom - Theme.S(8));
+            // Only whole lines: a narrow window ends the description with "…" rather than cutting a line in half.
+            int lines = Math.Max(1, (row.Bottom - titleRect.Bottom - Theme.S(8)) / this.Font.Height);
+            var descriptionRect = new Rectangle(textLeft, titleRect.Bottom + Theme.S(2), textWidth, lines * this.Font.Height);
             TextRenderer.DrawText(g, description, this.Font, descriptionRect, p.TextMuted,
                 TextFormatFlags.Left | TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
 
             // Right column: pending change, unlock time, protection.
-            var right = new Rectangle(rightLeft, row.Top, RightColumn - Theme.S(12), row.Height);
+            var right = new Rectangle(rightLeft, row.Top, rightWidth - Theme.S(12), row.Height);
             string status = null;
             Color statusColor = p.Accent;
             if (pending == true)
@@ -642,6 +646,10 @@ namespace SAM.Game
                 item.Checked = args.NewValue == CheckState.Checked;
                 this.InvalidateRow(index);
                 this.RowToggled?.Invoke(this, EventArgs.Empty);
+                if (this.IsHandleCreated == true)
+                {
+                    this.AccessibilityNotifyClients(AccessibleEvents.StateChange, index);
+                }
             }
         }
 
@@ -679,6 +687,7 @@ namespace SAM.Game
             {
                 this._Focus = index;
                 this.UpdateSelection();
+                this.NotifyFocus();
                 this.Toggle(index);
             }
             base.OnMouseDown(e);
@@ -730,6 +739,7 @@ namespace SAM.Game
                     this._Focus = Math.Max(0, Math.Min(count - 1, next.Value));
                     this.UpdateSelection();
                     this.EnsureVisible(this._Focus);
+                    this.NotifyFocus();
                     e.Handled = true;
                 }
                 else if (e.KeyCode == Keys.Space && this._Focus >= 0)
@@ -741,7 +751,105 @@ namespace SAM.Game
             base.OnKeyDown(e);
         }
 
-        protected override void OnGotFocus(EventArgs e) { this.UpdateSelection(); base.OnGotFocus(e); }
+        protected override void OnGotFocus(EventArgs e) { this.UpdateSelection(); base.OnGotFocus(e); this.NotifyFocus(); }
+
+        private void NotifyFocus()
+        {
+            if (this._Focus >= 0 && this.Focused && this.IsHandleCreated)
+            {
+                this.AccessibilityNotifyClients(AccessibleEvents.Focus, this._Focus);
+            }
+        }
+
+        protected override AccessibleObject CreateAccessibilityInstance() => new ListAccessible(this);
+
+        // Screen readers see a list of check boxes: each named by its achievement, ticked when it
+        // is (or will be, once committed) unlocked, with its description and state.
+        private sealed class ListAccessible : ControlAccessibleObject
+        {
+            private readonly AchievementList _List;
+
+            public ListAccessible(AchievementList list) : base(list) => this._List = list;
+
+            public override AccessibleRole Role => AccessibleRole.List;
+
+            public override int GetChildCount() => this._List.Items.Count;
+
+            public override AccessibleObject GetChild(int index) =>
+                index >= 0 && index < this._List.Items.Count ? new RowAccessible(this._List, this, index) : null;
+
+            public override AccessibleObject GetFocused() =>
+                this._List.Focused && this._List._Focus >= 0 ? this.GetChild(this._List._Focus) : null;
+        }
+
+        private sealed class RowAccessible : AccessibleObject
+        {
+            private readonly AchievementList _List;
+            private readonly AccessibleObject _Parent;
+            private readonly int _Index;
+
+            public RowAccessible(AchievementList list, AccessibleObject parent, int index)
+            {
+                this._List = list;
+                this._Parent = parent;
+                this._Index = index;
+            }
+
+            private ListViewItem Item => this._Index < this._List.Items.Count ? this._List.Items[this._Index] : null;
+
+            public override string Name => this.Item?.Text;
+
+            public override string Description
+            {
+                get
+                {
+                    var item = this.Item;
+                    if (item == null)
+                    {
+                        return null;
+                    }
+                    string description = item.SubItems.Count > 1 ? item.SubItems[1].Text : "";
+                    string state = item.Tag is Stats.AchievementInfo info
+                        ? info.Wanted != info.IsAchieved
+                            ? (item.Checked ? "unlocks when committed" : "locks when committed")
+                            : (info.Permission & 3) != 0 ? "protected"
+                            : item.Checked ? "unlocked" : info.CanUnlock ? "locked" : "can't be unlocked"
+                        : "";
+                    return string.IsNullOrEmpty(description) ? state : description + ". " + state;
+                }
+            }
+
+            public override AccessibleRole Role => AccessibleRole.CheckButton;
+
+            public override AccessibleObject Parent => this._Parent;
+
+            public override string DefaultAction => this.Item?.Checked == true ? "Untick" : "Tick";
+
+            public override void DoDefaultAction() => this._List.Toggle(this._Index);
+
+            public override Rectangle Bounds => this._List.RectangleToScreen(this._List.RowBounds(this._Index));
+
+            public override AccessibleStates State
+            {
+                get
+                {
+                    var state = AccessibleStates.Focusable | AccessibleStates.Selectable;
+                    if (this.Item?.Checked == true)
+                    {
+                        state |= AccessibleStates.Checked;
+                    }
+                    if (this._Index == this._List._Focus)
+                    {
+                        state |= AccessibleStates.Selected;
+                        if (this._List.Focused)
+                        {
+                            state |= AccessibleStates.Focused;
+                        }
+                    }
+                    return state;
+                }
+            }
+        }
         protected override void OnLostFocus(EventArgs e) { this.UpdateSelection(); base.OnLostFocus(e); }
 
         #endregion

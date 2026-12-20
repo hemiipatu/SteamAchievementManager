@@ -33,53 +33,64 @@ namespace SAM.Picker
             if (API.Steam.GetInstallPath() == Application.StartupPath)
             {
                 SAM.UI.ThemedMessageBox.Show(
-                    "This tool declines to being run from the Steam directory.",
+                    "SAM can't run from inside the Steam folder. Move it to a folder of its own and start it again.",
                     "Error",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Error);
                 return;
             }
 
-            using (API.Client client = new())
-            {
-                try
-                {
-                    client.Initialize(0);
-                }
-                catch (API.ClientInitializeException e)
-                {
-                    if (string.IsNullOrEmpty(e.Message) == false)
-                    {
-                        SAM.UI.ThemedMessageBox.Show(
-                            "Steam is not running. Please start Steam then run this tool again.\n\n" +
-                            "(" + e.Message + ")",
-                            "Error",
-                            MessageBoxButtons.OK,
-                            MessageBoxIcon.Error);
-                    }
-                    else
-                    {
-                        SAM.UI.ThemedMessageBox.Show(
-                            "Steam is not running. Please start Steam then run this tool again.",
-                            "Error",
-                            MessageBoxButtons.OK,
-                            MessageBoxIcon.Error);
-                    }
-                    return;
-                }
-                catch (DllNotFoundException)
-                {
-                    SAM.UI.ThemedMessageBox.Show(
-                        "You've caused an exceptional error!",
-                        "Error",
-                        MessageBoxButtons.OK,
-                        MessageBoxIcon.Error);
-                    return;
-                }
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
 
-                Application.EnableVisualStyles();
-                Application.SetCompatibleTextRenderingDefault(false);
+            API.Client client;
+            try
+            {
+                client = Connect();
+                if (client == null)
+                {
+                    // Steam isn't running yet: wait for it, with the option to start it.
+                    SAM.UI.Theme.Initialize();
+                    using (var wait = new SteamWaitWindow(Connect))
+                    {
+                        Application.Run(wait);
+                        client = wait.Client;
+                    }
+                    if (client == null)
+                    {
+                        return; // closed before Steam was ready
+                    }
+                }
+            }
+            catch (DllNotFoundException)
+            {
+                SAM.UI.ThemedMessageBox.Show(
+                    "SAM couldn't load a file it needs. Reinstall SAM and try again.",
+                    "Error",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Error);
+                return;
+            }
+
+            using (client)
+            {
                 Application.Run(new GamePicker(client));
+            }
+        }
+
+        // A client connected to Steam, or null while Steam isn't running or signed in.
+        private static API.Client Connect()
+        {
+            var client = new API.Client();
+            try
+            {
+                client.Initialize(0);
+                return client;
+            }
+            catch (API.ClientInitializeException)
+            {
+                client.Dispose();
+                return null;
             }
         }
     }

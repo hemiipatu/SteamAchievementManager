@@ -90,7 +90,6 @@ namespace SAM.Picker
         private static readonly TimeSpan LogoRetryAfter = TimeSpan.FromMinutes(1);
         private readonly Dictionary<string, DateTime> _LogoRetryAt = new(StringComparer.OrdinalIgnoreCase);
 
-        private SchedulesWindow _SchedulesWindow;
 
         // Hides games with every achievement unlocked (remembered between runs).
         private bool _HideCompleted;
@@ -139,6 +138,7 @@ namespace SAM.Picker
             {
                 this._SearchTimer.Stop();
                 this.OnFilterUpdate(sender, e);
+                Announce.Polite(this, this._PickerStatusLabel.Text); // what the search found
             };
 
             this._ListWorker.WorkerReportsProgress = true;
@@ -305,6 +305,8 @@ namespace SAM.Picker
                 return;
             }
             this._GameGrid.Invalidate();
+            this.CountGames(); // the account's progress moved
+            this.UpdateFilterCounts();
         }
 
         private static LibrarySort LoadSortSetting()
@@ -386,26 +388,48 @@ namespace SAM.Picker
             }
         }
 
-        // Opens the Schedules window, or brings it forward when it is already open.
-        internal void ShowSchedules()
+        // A game's name by app ID, for the Schedules tab; null when it isn't in the library.
+        private string NameOf(long id) =>
+            id > 0 && id <= uint.MaxValue && this._Games.TryGetValue((uint)id, out var game) ? game.Name : null;
+
+        // How many games of each kind the library has, and how many the hide options would hide:
+        // the counts beside the Library tab's filter options.
+        private readonly Dictionary<string, int> _TypeCounts = new();
+        private int _CompletedCount;
+        private int _NoAchievementsCount;
+
+        // Across the whole account: achievements unlocked and in all, over the games whose
+        // progress SAM knows (opened in SAM or seen in the Steam library), and how many those are.
+        private int _AccountUnlocked;
+        private int _AccountTotal;
+        private int _GamesWithProgress;
+
+        private void CountGames()
         {
-            if (this._SchedulesWindow == null || this._SchedulesWindow.IsDisposed == true)
+            this._TypeCounts.Clear();
+            this._CompletedCount = 0;
+            this._NoAchievementsCount = 0;
+            this._AccountUnlocked = 0;
+            this._AccountTotal = 0;
+            this._GamesWithProgress = 0;
+            foreach (var game in this._Games.Values)
             {
-                this._SchedulesWindow = new SchedulesWindow(
-                    this._SteamClient.SteamUser.GetSteamId(),
-                    id => id > 0 && id <= uint.MaxValue && this._Games.TryGetValue((uint)id, out var game) ? game.Name : null)
+                if (game.Progress is { Total: > 0 } progress)
                 {
-                    Icon = this.Icon,
-                    Location = new Point(this.Left + Theme.S(40), this.Top + Theme.S(40)),
-                };
-                this._SchedulesWindow.Show();
-                return;
+                    this._AccountUnlocked += Math.Min(progress.Unlocked, progress.Total);
+                    this._AccountTotal += progress.Total;
+                    this._GamesWithProgress++;
+                }
+                this._TypeCounts[game.Type] = this._TypeCounts.TryGetValue(game.Type, out int count) ? count + 1 : 1;
+                if (IsCompleted(game) == true)
+                {
+                    this._CompletedCount++;
+                }
+                if (HasNoAchievements(game) == true)
+                {
+                    this._NoAchievementsCount++;
+                }
             }
-            if (this._SchedulesWindow.WindowState == FormWindowState.Minimized)
-            {
-                this._SchedulesWindow.WindowState = FormWindowState.Normal;
-            }
-            this._SchedulesWindow.Activate();
         }
 
         private void ResumeSchedules()
@@ -777,6 +801,8 @@ namespace SAM.Picker
             }
 
             this._GameGrid.SetItems(this._FilteredGames);
+            this.CountGames();
+            this.UpdateFilterCounts();
             string status = this._FilteredGames.Count == this._Games.Count
                 ? $"{this._Games.Count:N0} games"
                 : $"{this._FilteredGames.Count:N0} of {this._Games.Count:N0} games";

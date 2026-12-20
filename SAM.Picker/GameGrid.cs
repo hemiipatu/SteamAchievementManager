@@ -101,6 +101,14 @@ namespace SAM.Picker
                 this._Selected = index;
                 this.InvalidateCard(index);
                 this.EnsureVisible(index);
+                if (index >= 0 && this.IsHandleCreated == true)
+                {
+                    this.AccessibilityNotifyClients(AccessibleEvents.Selection, index);
+                    if (this.Focused == true)
+                    {
+                        this.AccessibilityNotifyClients(AccessibleEvents.Focus, index);
+                    }
+                }
             }
         }
 
@@ -145,7 +153,8 @@ namespace SAM.Picker
         #region geometry
 
         private Size LogoSize => this._LogoSize;
-        private static int OuterPadding => Theme.S(12);
+        // The space round the cards; the page lines its content up with the cards, not this.
+        public static int OuterPadding => Theme.S(12);
         private static int Gap => Theme.S(12);
         private static int CardPadding => Theme.S(8);
         private static int TextHeight => Theme.S(26);
@@ -212,7 +221,8 @@ namespace SAM.Picker
 
             // Centre the columns so the left and right margins match and nothing is cut off.
             int gridWidth = (columns * this.CellWidth) - Gap;
-            this._Left = Math.Max(OuterPadding, (this.ViewWidth - gridWidth) / 2);
+            // Cards start at the left, in line with the page's other content; spare width is on the right.
+            this._Left = OuterPadding;
 
             this.UpdateVisibleRange();
         }
@@ -530,6 +540,19 @@ namespace SAM.Picker
                     {
                         this.DrawProgressBadge(g, progress, new Rectangle(logoX, logoY, logoSize.Width, logoSize.Height));
                     }
+                    if (progress >= 0 && info.Progress is { } shown)
+                    {
+                        // A thin bar along the logo's foot, so progress reads at a glance.
+                        int barHeight = Math.Max(2, Theme.S(3));
+                        var bar = new Rectangle(logoX, logoY + logoSize.Height - barHeight, logoSize.Width, barHeight);
+                        int done = (int)Math.Round(bar.Width * shown.Percent / 100.0);
+                        using (var track = new SolidBrush(Color.FromArgb(160, 0, 0, 0)))
+                        using (var fillBrush = new SolidBrush(palette.Accent))
+                        {
+                            g.FillRectangle(track, bar);
+                            g.FillRectangle(fillBrush, bar.X, bar.Y, done, bar.Height);
+                        }
+                    }
 
                     var textRect = new Rectangle(CardPadding, logoY + logoSize.Height + Theme.S(4), size.Width - (CardPadding * 2), TextHeight);
                     TextRenderer.DrawText(
@@ -731,7 +754,93 @@ namespace SAM.Picker
             base.OnKeyPress(e);
         }
 
-        protected override void OnGotFocus(EventArgs e) { this.InvalidateCard(this._Selected); base.OnGotFocus(e); }
+        protected override void OnGotFocus(EventArgs e)
+        {
+            this.InvalidateCard(this._Selected);
+            base.OnGotFocus(e);
+            if (this._Selected >= 0)
+            {
+                this.AccessibilityNotifyClients(AccessibleEvents.Focus, this._Selected);
+            }
+        }
+
+        protected override AccessibleObject CreateAccessibilityInstance() => new GridAccessible(this);
+
+        // Screen readers see a list of games: each item is named by the game, with its progress.
+        private sealed class GridAccessible : ControlAccessibleObject
+        {
+            private readonly GameGrid _Grid;
+
+            public GridAccessible(GameGrid grid) : base(grid) => this._Grid = grid;
+
+            public override AccessibleRole Role => AccessibleRole.List;
+
+            public override int GetChildCount() => this._Grid._Items.Count;
+
+            public override AccessibleObject GetChild(int index) =>
+                index >= 0 && index < this._Grid._Items.Count ? new CardAccessible(this._Grid, this, index) : null;
+
+            public override AccessibleObject GetFocused() =>
+                this._Grid.Focused && this._Grid._Selected >= 0 ? this.GetChild(this._Grid._Selected) : null;
+
+            public override AccessibleObject GetSelected() =>
+                this._Grid._Selected >= 0 ? this.GetChild(this._Grid._Selected) : null;
+        }
+
+        private sealed class CardAccessible : AccessibleObject
+        {
+            private readonly GameGrid _Grid;
+            private readonly AccessibleObject _Parent;
+            private readonly int _Index;
+
+            public CardAccessible(GameGrid grid, AccessibleObject parent, int index)
+            {
+                this._Grid = grid;
+                this._Parent = parent;
+                this._Index = index;
+            }
+
+            private GameInfo Info => this._Index < this._Grid._Items.Count ? this._Grid._Items[this._Index] : null;
+
+            public override string Name => this.Info?.Name;
+
+            public override string Description => this.Info?.Progress is { } progress
+                ? progress.Total > 0
+                    ? $"{progress.Unlocked} of {progress.Total} achievements unlocked"
+                    : "No achievements"
+                : null;
+
+            public override AccessibleRole Role => AccessibleRole.ListItem;
+
+            public override AccessibleObject Parent => this._Parent;
+
+            public override string DefaultAction => "Open";
+
+            public override void DoDefaultAction()
+            {
+                this._Grid.SelectedIndex = this._Index;
+                this._Grid.ItemActivate?.Invoke(this._Grid, EventArgs.Empty);
+            }
+
+            public override Rectangle Bounds => this._Grid.RectangleToScreen(this._Grid.CardBounds(this._Index));
+
+            public override AccessibleStates State
+            {
+                get
+                {
+                    var state = AccessibleStates.Selectable | AccessibleStates.Focusable;
+                    if (this._Index == this._Grid._Selected)
+                    {
+                        state |= AccessibleStates.Selected;
+                        if (this._Grid.Focused == true)
+                        {
+                            state |= AccessibleStates.Focused;
+                        }
+                    }
+                    return state;
+                }
+            }
+        }
         protected override void OnLostFocus(EventArgs e) { this.InvalidateCard(this._Selected); base.OnLostFocus(e); }
 
         #endregion

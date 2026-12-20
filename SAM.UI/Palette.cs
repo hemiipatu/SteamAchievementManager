@@ -45,6 +45,9 @@ namespace SAM.UI
         public Color Selected;        // selected row / checked toggle
         public Color ProtectedRow;    // achievements that cannot be changed
         public Color Danger;          // error text
+        public Color Success;         // something that worked (committed changes)
+        public Color Link;            // link text
+        public bool IsHighContrast;   // built from the Windows high contrast colours
 
         private Palette(bool isDark)
         {
@@ -71,6 +74,8 @@ namespace SAM.UI
             Selected = Rgb(0xD3E6F7),
             ProtectedRow = Rgb(0xFBE3E5),
             Danger = Rgb(0xC42B1C),
+            Success = Rgb(0x0F7B0F),
+            Link = Rgb(0x0067C0),
         };
 
         public static readonly Palette Dark = new Palette(isDark: true)
@@ -91,7 +96,40 @@ namespace SAM.UI
             Selected = Rgb(0x2F4B60),
             ProtectedRow = Rgb(0x4A2A2C),
             Danger = Rgb(0xFF99A4),
+            Success = Rgb(0x6CCB5F),
+            Link = Rgb(0x60CDFF),
         };
+
+        // When Windows high contrast is on, every colour comes from the user's contrast theme:
+        // SAM's own tints would undo what they chose. Meaning is carried by words and borders.
+        public static Palette HighContrast()
+        {
+            Color window = SystemColors.Window;
+            Color text = SystemColors.WindowText;
+            Color highlight = SystemColors.Highlight;
+            return new Palette(isDark: window.GetBrightness() < 0.5f)
+            {
+                IsHighContrast = true,
+                Background = window,
+                Surface = window,
+                SurfaceHover = window,
+                Text = text,
+                TextMuted = text,
+                TextDisabled = SystemColors.GrayText,
+                Border = text,
+                Accent = highlight,
+                AccentHover = highlight,
+                AccentPressed = highlight,
+                AccentText = SystemColors.HighlightText,
+                Hover = window,
+                Pressed = window,
+                Selected = highlight,
+                ProtectedRow = window,
+                Danger = text,
+                Success = text,
+                Link = SystemColors.HotTrack,
+            };
+        }
 
         // Blends two colours; amount 0 gives a, 1 gives b.
         public static Color Mix(Color a, Color b, double amount)

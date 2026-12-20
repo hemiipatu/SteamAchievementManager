@@ -80,24 +80,33 @@ namespace SAM.Screenshots
             var picker = new GamePicker(client) { StartPosition = FormStartPosition.Manual, Location = new Point(40, 40) };
             picker.Show();
             await WaitUntil(() => PickerIdle(picker), "the library to load");
+            // The first launch: the welcome card above the filters.
+            Field<GameGrid>(picker, "_GameGrid").Focus();
+            await Settle();
+            Save(WindowCapture.Capture(picker), @"gallery\welcome.png");
+            Find<ModernButton>(picker, b => b.Text == "Got it").PerformClick();
+
             // Show the games without achievements (hidden by default) so their badge is in the picture.
-            Find<ModernButton>(picker, b => b.Text == "Hide no achievements").PerformClick();
+            SetCheck(picker, "Games without achievements", false);
             Field<GameGrid>(picker, "_GameGrid").Focus();
             await Settle();
             Save(WindowCapture.Capture(picker), "games-list.png");
 
             // Hide completed and Hide no achievements, sorted by completion, with the sort menu open
-            Find<ModernButton>(picker, b => b.Text == "Hide completed").PerformClick();
-            Find<ModernButton>(picker, b => b.Text == "Hide no achievements").PerformClick();
+            SetCheck(picker, "Completed games", true);
+            SetCheck(picker, "Games without achievements", true);
             await ChooseSort(picker, LibrarySort.ProgressDescending);
-            Find<ModernButton>(picker, b => b.Glyph == Glyph.Sort).PerformClick();
+            var size = picker.Size;
+            picker.Height += 200; // room for the menu under Sort by
+            SortButton(picker).PerformClick();
             await Settle();
             var flyout = OpenFlyout();
             Save(WindowCapture.Capture(picker, flyout), @"gallery\sort-and-hide.png");
             flyout.HideFlyout();
+            picker.Size = size;
             await Settle();
-            Find<ModernButton>(picker, b => b.Text == "Hide completed").PerformClick();
-            Find<ModernButton>(picker, b => b.Text == "Hide no achievements").PerformClick();
+            SetCheck(picker, "Completed games", false);
+            SetCheck(picker, "Games without achievements", false);
             await ChooseSort(picker, LibrarySort.NameAscending);
             await WaitUntil(() => PickerIdle(picker), "the library's art");
 
@@ -110,6 +119,20 @@ namespace SAM.Screenshots
             // --- A game's achievements and statistics
             var manager = await OpenGame(DemoData.ShownGame, new Point(80, 70));
             Save(WindowCapture.Capture(manager), "game-achievements.png");
+
+            // Two changes waiting to be committed: the first locked achievement ticked, the first
+            // unlocked one unticked.
+            var achievements = Field<List<SAM.Game.Stats.AchievementInfo>>(manager, "_Achievements");
+            var toUnlock = achievements.First(info => info.IsAchieved == false && info.CanUnlock && (info.Permission & 3) == 0);
+            var toLock = achievements.Last(info => info.IsAchieved && (info.Permission & 3) == 0);
+            toUnlock.Wanted = true;
+            toLock.Wanted = false;
+            Invoke(manager, "GetAchievements");
+            await Settle();
+            Save(WindowCapture.Capture(manager), @"gallery\pending-changes.png");
+            toUnlock.Wanted = false;
+            toLock.Wanted = true;
+            Invoke(manager, "GetAchievements");
 
             Field<TabControl>(manager, "_MainTabControl").SelectedIndex = 1;
             await Settle();
@@ -140,19 +163,28 @@ namespace SAM.Screenshots
             var empty = await OpenGame(DemoData.NoStatsGame, new Point(120, 100));
             Save(WindowCapture.Capture(empty), @"gallery\no-achievements.png");
 
-            // --- The Schedules window, over a few made-up schedules in every state
+            // --- The Schedules tab, over a few made-up schedules in every state
             DemoSchedules.Write();
+            picker.Activate();
             picker.ShowSchedules();
-            var schedules = Application.OpenForms.OfType<SchedulesWindow>().Single();
-            schedules.Location = new Point(60, 60);
-            // The first queued game selected, so the queue's buttons are lit.
+            var schedules = Field<SchedulesView>(picker, "_Schedules");
+            typeof(SchedulesView).GetMethod("RefreshList", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(schedules, null);
+            // The first queued game selected, so its actions show.
             var list = Field<ModernGrid>(schedules, "_List");
             list.ClearSelection();
             list.Rows[1].Selected = true;
             list.CurrentCell = list.Rows[1].Cells[1];
             list.Focus();
             await Settle();
-            Save(WindowCapture.Capture(schedules), "schedules.png");
+            Save(WindowCapture.Capture(picker), "schedules.png");
+
+            // --- Waiting for Steam (shown at start when Steam isn't running)
+            using (var wait = new SteamWaitWindow(() => null) { StartPosition = FormStartPosition.Manual, Location = new Point(200, 200) })
+            {
+                wait.Show();
+                await Settle();
+                Save(WindowCapture.Capture(wait), @"gallery\steam-waiting.png");
+            }
         }
 
         private static async Task<Manager> OpenGame(uint id, Point location)
@@ -169,9 +201,18 @@ namespace SAM.Screenshots
             return manager;
         }
 
+        private static void Invoke(object owner, string method) =>
+            owner.GetType().GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic).Invoke(owner, null);
+
+        private static void SetCheck(Control root, string text, bool value) =>
+            Find<CheckBox>(root, box => box.Text == text).Checked = value;
+
+        private static ModernButton SortButton(GamePicker picker) =>
+            Find<ModernButton>(picker, b => b.AccessibleName?.StartsWith("Sort by", StringComparison.Ordinal) == true);
+
         private static async Task ChooseSort(GamePicker picker, LibrarySort sort)
         {
-            Find<ModernButton>(picker, b => b.Glyph == Glyph.Sort).PerformClick();
+            SortButton(picker).PerformClick();
             await Settle();
             var flyout = OpenFlyout();
             Find<ModernButton>(flyout, b => b.Text == LibrarySorting.Label(sort)).PerformClick();

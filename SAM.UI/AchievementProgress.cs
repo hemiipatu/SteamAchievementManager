@@ -250,14 +250,6 @@ namespace SAM.UI
             _ => "Name (A to Z)",
         };
 
-        public static string ShortLabel(LibrarySort sort) => sort switch
-        {
-            LibrarySort.NameDescending => "Z to A",
-            LibrarySort.ProgressDescending => "Most complete",
-            LibrarySort.ProgressAscending => "Least complete",
-            _ => "A to Z",
-        };
-
         // Name sorts are case-insensitive. Progress sorts put games with a known percentage first
         // (ties by name, A to Z) and games without one (unknown, or no achievements) last, by name.
         public static int Compare(string nameA, GameProgress? progressA, string nameB, GameProgress? progressB, LibrarySort sort)
