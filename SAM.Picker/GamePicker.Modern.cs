@@ -423,7 +423,7 @@ namespace SAM.Picker
                 SizeFilter(box);
                 filters.Add(box);
             }
-            var hideHeading = filters.Add(new Label
+            filters.Add(new Label
             {
                 Text = "Hide",
                 AutoSize = true,

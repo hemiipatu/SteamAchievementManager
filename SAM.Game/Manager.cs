@@ -116,9 +116,9 @@ namespace SAM.Game
 
         // Tells the Schedules window (and other game windows) that this game's window is open, so
         // they send it commands instead of changing its schedule file.
-        private System.Threading.EventWaitHandle _WindowSignal;
-        private System.Threading.EventWaitHandle _ShowSignal; // set by a second SAM.Game.exe for this game
-        private System.Windows.Forms.Timer _CommandTimer;
+        private readonly System.Threading.EventWaitHandle _WindowSignal;
+        private readonly System.Threading.EventWaitHandle _ShowSignal; // set by a second SAM.Game.exe for this game
+        private readonly System.Windows.Forms.Timer _CommandTimer;
 
         //private API.Callback<APITypes.UserStatsStored> UserStatsStoredCallback;
 
@@ -611,7 +611,6 @@ namespace SAM.Game
                 return;
             }
 
-            int achievementCount = this._AchievementListView.Items.Count;
             int statCount = this._StatisticsDataGridView.Rows.Count;
             if (this._AchievementDefinitions.Count == 0 && this._StatDefinitions.Count == 0)
             {

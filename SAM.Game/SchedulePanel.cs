@@ -70,16 +70,16 @@ namespace SAM.Game
         private readonly Label _Summary = Pane.Text("");
 
         // The left column's cards, shown or hidden as the schedule changes (see UpdateButtons).
-        private PaneCard _FollowCard, _AboutCard, _TimingCard, _StatusCard;
-        private Label _FollowName, _FollowId;
-        private Control _ProfileRow, _TimingFields;
-        private LinkLabel _ChangeTiming;
-        private ModernButton _MoreButton;
+        private readonly PaneCard _FollowCard, _AboutCard, _TimingCard, _StatusCard;
+        private readonly Label _FollowName, _FollowId;
+        private readonly Control _ProfileRow, _TimingFields;
+        private readonly LinkLabel _ChangeTiming;
+        private readonly ModernButton _MoreButton;
         private readonly MenuFlyout _MoreMenu = new();
         private readonly Dictionary<ModernButton, Action> _ActionOf = new();
         private readonly HashSet<ModernButton> _Shown = new();
         private ModernButton _Primary;
-        private Panel _EmptyState;
+        private readonly Panel _EmptyState;
         private bool _ShowSkipped; // the skipped achievements are listed, not folded into one row
         private bool _WasRunning;
 
