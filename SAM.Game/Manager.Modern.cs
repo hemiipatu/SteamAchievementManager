@@ -153,8 +153,8 @@ namespace SAM.Game
                 this._PendingCard.Heading.Text = Plural(pending, "change") + " not committed";
                 this._PendingText.Text = Summarize(changes, done: false);
                 this._CommitButton.Text = "Commit " + Plural(pending, "change");
-                this._CommitButton.Enabled = this._StoreButton.Enabled;
-                this._DiscardButton.Enabled = this._StoreButton.Enabled;
+                this._CommitButton.Enabled = this.InputEnabled;
+                this._DiscardButton.Enabled = this.InputEnabled;
             }
             if (this._PendingCard.Visible != showPending)
             {
@@ -171,7 +171,7 @@ namespace SAM.Game
                 this._RevertLink.Text = "Revert  · " + time;
                 this._RevertLink.LinkArea = new LinkArea(0, "Revert".Length);
                 this._RevertLink.AccessibleName = "Revert, " + time;
-                this._RevertLink.Enabled = this._StoreButton.Enabled;
+                this._RevertLink.Enabled = this.InputEnabled;
                 this._RevertTimer.Enabled = true;
             }
             else
@@ -196,10 +196,10 @@ namespace SAM.Game
                 return;
             }
 
-            string text = this._GameStatusLabel.Text;
-            if (this._DownloadStatusLabel.Available == true)
+            string text = this.Status;
+            if (this.DownloadStatus != null)
             {
-                text += "  ·  " + this._DownloadStatusLabel.Text;
+                text += "  ·  " + this.DownloadStatus;
             }
             this._SubtitleLabel.Text = text;
             this.UpdateCounts(this.PendingChangeCount());
@@ -248,9 +248,7 @@ namespace SAM.Game
             {
                 if (sender is RadioButton { Checked: true })
                 {
-                    this._DisplayLockedOnlyButton.Checked = this._ChipLocked.Checked;
-                    this._DisplayUnlockedOnlyButton.Checked = this._ChipUnlocked.Checked;
-                    this.GetAchievements();
+                    this.GetAchievements(); // reads which one is chosen
                 }
             }
             this._ChipAll.CheckedChanged += SetFilter;
@@ -360,8 +358,7 @@ namespace SAM.Game
             var editSwitch = edit.Add(new ToggleSwitch { Text = "Edit values", Margin = new Padding(0, 0, 0, Theme.S(6)) });
             edit.Add(Pane.Text("Off keeps statistics read-only. Changing them can break a game's progress, so only edit values you understand."));
             editSwitch.AccessibleDescription = "Statistics can break a game's progress if changed";
-            editSwitch.CheckedChanged += (sender, e) => this._EnableStatsEditingCheckBox.Checked = editSwitch.Checked;
-            this._EnableStatsEditingCheckBox.CheckedChanged += (sender, e) => editSwitch.Checked = this._EnableStatsEditingCheckBox.Checked;
+            editSwitch.CheckedChanged += (sender, e) => this.SetStatsEditing(editSwitch.Checked);
             column.Controls.Add(edit);
 
             var about = new PaneCard("About these");
@@ -371,7 +368,6 @@ namespace SAM.Game
 
             // The grid: names, values and labels, all read from the left.
             var grid = this._StatisticsDataGridView;
-            this._StatisticsTabPage.Controls.Remove(this._EnableStatsEditingCheckBox);
             this._StatisticsTabPage.Controls.Remove(grid);
             grid.Dock = DockStyle.Fill;
             grid.AccessibleName = "Statistics";
@@ -417,7 +413,6 @@ namespace SAM.Game
                     e.FormattingApplied = true;
                 }
             };
-            this._EnableStatsEditingCheckBox.CheckedChanged += (sender, e) => grid.Invalidate(); // value cells turn into inputs
 
             var gridHost = Pane.ContentHost();
             gridHost.Controls.Add(grid);
@@ -432,12 +427,6 @@ namespace SAM.Game
             this.SuspendLayout();
             var tips = new ToolTip(this.components);
             this._Tips = tips;
-
-            // The old toolbars and status bar are replaced below; their items still carry state
-            // (enabled flags, status text) that the existing logic uses.
-            this.Controls.Remove(this._MainToolStrip);
-            this._AchievementsTabPage.Controls.Remove(this._AchievementsToolStrip);
-            this._MainStatusStrip.Visible = false;
 
             // --- Header: game name and subtitle, the "···" menu on the right
             var titleLabel = new Label
@@ -466,19 +455,14 @@ namespace SAM.Game
             titleStack.Controls.Add(titleLabel);
             titleStack.Controls.Add(this._SubtitleLabel);
 
-            this._GameStatusLabel.TextChanged += (sender, e) => this.UpdateSubtitle();
-            this._DownloadStatusLabel.TextChanged += (sender, e) => this.UpdateSubtitle();
-            this._DownloadStatusLabel.AvailableChanged += (sender, e) => this.UpdateSubtitle();
             this._AchievementListView.RowToggled += (sender, e) => this.UpdateSubtitle();
             this._StatisticsDataGridView.CellValueChanged += (sender, e) => this.UpdateSubtitle();
-            this._ReloadButton.EnabledChanged += (sender, e) => this.UpdateSubtitle();
-            this._StoreButton.EnabledChanged += (sender, e) => this.UpdateSubtitle();
 
             this._Menu = new MenuFlyout();
             this._Menu.Add("Reload from Steam", "F5", () => this.OnRefresh(this, EventArgs.Empty),
-                enabled: () => this._ReloadButton.Enabled);
+                enabled: () => this.InputEnabled);
             this._Menu.Add("Reset game…", null, () => this.OnResetAllStats(this, EventArgs.Empty), danger: true,
-                enabled: () => this._ReloadButton.Enabled);
+                enabled: () => this.InputEnabled);
             this._Menu.AddSeparator();
             this._Menu.Add("Theme…", null, () =>
             {
@@ -630,7 +614,7 @@ namespace SAM.Game
                     }
                     return true;
                 case Keys.F5:
-                    if (this._ReloadButton.Enabled == true)
+                    if (this.InputEnabled == true)
                     {
                         this.OnRefresh(this, EventArgs.Empty);
                     }

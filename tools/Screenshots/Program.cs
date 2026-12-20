@@ -194,8 +194,8 @@ namespace SAM.Screenshots
             var manager = new Manager(id, client) { StartPosition = FormStartPosition.Manual, Location = location };
             manager.Show();
             await WaitUntil(
-                () => Field<ToolStripButton>(manager, "_ReloadButton").Enabled &&
-                    Field<ToolStripStatusLabel>(manager, "_DownloadStatusLabel").Available == false,
+                () => Field<bool>(manager, "_InputEnabled") &&
+                    Field<string>(manager, "_DownloadStatus") == null,
                 "the game to load");
             await Settle();
             return manager;
@@ -223,7 +223,7 @@ namespace SAM.Screenshots
             Application.OpenForms.OfType<Flyout>().Single(form => form.Visible);
 
         private static bool PickerIdle(GamePicker picker) =>
-            Field<ToolStripButton>(picker, "_RefreshGamesButton").Enabled &&
+            Field<bool>(picker, "_LibraryLoading") == false &&
             Field<int>(picker, "_ActiveLogoDownloads") == 0 &&
             Field<Queue<GameInfo>>(picker, "_LogoQueue").Count == 0;
 

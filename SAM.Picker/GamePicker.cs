@@ -137,8 +137,8 @@ namespace SAM.Picker
             this._SearchTimer.Tick += (sender, e) =>
             {
                 this._SearchTimer.Stop();
-                this.OnFilterUpdate(sender, e);
-                Announce.Polite(this, this._PickerStatusLabel.Text); // what the search found
+                this.RefreshGames();
+                Announce.Polite(this, this.Status); // what the search found
             };
 
             this._ListWorker.WorkerReportsProgress = true;
@@ -397,6 +397,40 @@ namespace SAM.Picker
         private readonly Dictionary<string, int> _TypeCounts = new();
         private int _CompletedCount;
         private int _NoAchievementsCount;
+
+        // True while the library list is downloading; Reload waits until it's done.
+        private bool _LibraryLoading;
+
+        // The subtitle's two parts: what the list shows ("20 of 22 games"), and how many logos
+        // are still loading (null when none).
+        private string _Status = "";
+        private string _DownloadStatus;
+
+        private string Status
+        {
+            get => this._Status;
+            set
+            {
+                if (this._Status != value)
+                {
+                    this._Status = value;
+                    this.UpdateSubtitle();
+                }
+            }
+        }
+
+        private string DownloadStatus
+        {
+            get => this._DownloadStatus;
+            set
+            {
+                if (this._DownloadStatus != value)
+                {
+                    this._DownloadStatus = value;
+                    this.UpdateSubtitle();
+                }
+            }
+        }
 
         // Across the whole account: achievements unlocked and in all, over the games whose
         // progress SAM knows (opened in SAM or seen in the Steam library), and how many those are.
@@ -683,7 +717,7 @@ namespace SAM.Picker
         {
             if (e.UserState is string status)
             {
-                this._PickerStatusLabel.Text = status;
+                this.Status = status;
             }
         }
 
@@ -710,7 +744,7 @@ namespace SAM.Picker
             }
 
             this.RefreshGames();
-            this._RefreshGamesButton.Enabled = true;
+            this._LibraryLoading = false;
             this.DownloadNextLogo();
         }
 
@@ -720,10 +754,10 @@ namespace SAM.Picker
                 ? this._SearchBox.Text.Trim()
                 : null;
 
-            var wantNormals = this._FilterGamesMenuItem.Checked == true;
-            var wantDemos = this._FilterDemosMenuItem.Checked == true;
-            var wantMods = this._FilterModsMenuItem.Checked == true;
-            var wantJunk = this._FilterJunkMenuItem.Checked == true;
+            var wantNormals = this._ShowGames.Checked == true;
+            var wantDemos = this._ShowDemos.Checked == true;
+            var wantMods = this._ShowMods.Checked == true;
+            var wantJunk = this._ShowOther.Checked == true;
 
             if (this._SortedGamesDirty == true)
             {
@@ -823,7 +857,7 @@ namespace SAM.Picker
             {
                 status += $"  ·  Press Enter to open app {searchId.Value}";
             }
-            this._PickerStatusLabel.Text = status;
+            this.Status = status;
 
             if (exactMatch != null)
             {
@@ -1053,19 +1087,9 @@ namespace SAM.Picker
                 this.DownloadLogo(info);
             }
 
-            // Only touch the status bar when something changed; updating it on every call made it
-            // re-layout constantly while scrolling.
+            // The setter only redraws the subtitle when the text changes, not on every call.
             int pending = this._ActiveLogoDownloads + this._LogoQueue.Count;
-            string text = $"loading {pending} images";
-            if (this._DownloadStatusLabel.Text != text)
-            {
-                this._DownloadStatusLabel.Text = text;
-            }
-            // Available (not Visible): the status strip itself may be hidden.
-            if (this._DownloadStatusLabel.Available != pending > 0)
-            {
-                this._DownloadStatusLabel.Available = pending > 0;
-            }
+            this.DownloadStatus = pending > 0 ? $"loading {pending} images" : null;
         }
 
         // Every address worth trying for a game's logo, best first: its small capsule (in Steam's
@@ -1188,8 +1212,8 @@ namespace SAM.Picker
         {
             this._Games.Clear();
             this._SortedGamesDirty = true;
-            this._RefreshGamesButton.Enabled = false;
-            this._PickerStatusLabel.Text = "Loading your library...";
+            this._LibraryLoading = true;
+            this.Status = "Loading your library...";
             this._ListWorker.RunWorkerAsync();
         }
 
@@ -1234,33 +1258,10 @@ namespace SAM.Picker
             }
         }
 
-        private void OnRefresh(object sender, EventArgs e)
+        // Shows only the given game (already checked to be owned), dropping the rest of the
+        // library until the next reload.
+        private void ShowOnlyGame(uint id)
         {
-            this._AddGameTextBox.Text = "";
-            this.AddGames();
-        }
-
-        private void OnAddGame(object sender, EventArgs e)
-        {
-            uint id;
-
-            if (uint.TryParse(this._AddGameTextBox.Text, out id) == false)
-            {
-                SAM.UI.ThemedMessageBox.Show(
-                    this,
-                    "Please enter a valid game ID.",
-                    "Error",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Error);
-                return;
-            }
-
-            if (this.OwnsGame(id) == false)
-            {
-                SAM.UI.ThemedMessageBox.Show(this, "You don't own that game.", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                return;
-            }
-
             while (this._LogoQueue.Count > 0)
             {
                 // clear the download queue because we will be showing only one app
@@ -1268,24 +1269,12 @@ namespace SAM.Picker
                 this._LogosAttempted.Remove(logo.ImageUrl);
             }
 
-            this._AddGameTextBox.Text = "";
             this._Games.Clear();
             this._SortedGamesDirty = true;
             this.AddGame(id, "normal");
-            this._FilterGamesMenuItem.Checked = true;
+            this._ShowGames.Checked = true; // refilters if it was off
             this.RefreshGames();
             this.DownloadNextLogo();
-        }
-
-        private void OnSearchKeyUp(object sender, KeyEventArgs e)
-        {
-            this._SearchTimer.Stop();
-            this._SearchTimer.Start();
-        }
-
-        private void OnFilterUpdate(object sender, EventArgs e)
-        {
-            this.RefreshGames();
         }
     }
 }

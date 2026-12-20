@@ -219,8 +219,6 @@ namespace SAM.Picker
                 this._Scroll.Value = 0;
             }
 
-            // Centre the columns so the left and right margins match and nothing is cut off.
-            int gridWidth = (columns * this.CellWidth) - Gap;
             // Cards start at the left, in line with the page's other content; spare width is on the right.
             this._Left = OuterPadding;
 
