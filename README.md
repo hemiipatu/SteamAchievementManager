@@ -346,7 +346,7 @@ To report a vulnerability privately, see the [Security Policy](SECURITY.md).
 
 - CI builds SAM on Windows with warnings treated as errors, runs the tests, and checks that the portable folder holds only SAM's own files.
 - CodeQL scans the C# code and the GitHub Actions workflows on pushes, pull requests, and weekly. Alerts appear in the repository's Security tab; code scanning must be enabled for the repository, and CodeQL default setup disabled when using this advanced workflow.
-- A weekly health check confirms the services SAM downloads from (game list, Steam CDNs, Steam Community) are reachable, and opens an issue when one fails.
+- A weekly health check confirms the services SAM downloads from (game list, Steam CDNs, Steam Community) are reachable, and opens an issue when one fails. While that issue is open it checks daily, and closes it once they all answer.
 - Each push to `master` that changes the apps builds a versioned release with the portable zip and its SHA-256 checksum.
 - Dependabot keeps the GitHub Actions (and any NuGet packages) up to date.
 
