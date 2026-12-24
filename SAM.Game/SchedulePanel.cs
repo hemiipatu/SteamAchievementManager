@@ -11,7 +11,6 @@ using System.Threading.Tasks;
 using System.Drawing;
 using System.Windows.Forms;
 using System.Xml;
-using System.Xml.Serialization;
 using SAM.API.Types;
 using SAM.UI;
 
@@ -72,7 +71,7 @@ namespace SAM.Game
         // The left column's cards, shown or hidden as the schedule changes (see UpdateButtons).
         private readonly PaneCard _FollowCard, _AboutCard, _TimingCard, _StatusCard;
         private readonly Label _FollowName, _FollowId;
-        private readonly Control _ProfileRow, _TimingFields;
+        private readonly Control _ProfileRow;
         private readonly LinkLabel _ChangeTiming;
         private readonly ModernButton _MoreButton;
         private readonly MenuFlyout _MoreMenu = new();
@@ -224,7 +223,7 @@ namespace SAM.Game
             fields.Controls.Add(FieldRow("Gaps over", this._ThresholdHours, "hours"));
             fields.Controls.Add(FieldRow("become a break of", this._BreakMinutes, "minutes"));
             fields.Controls.Add(FieldRow("Other waits run", this._Speed, "times as fast"));
-            this._TimingFields = this._TimingCard.Add(fields);
+            this._TimingCard.Add(fields);
             this._ChangeTiming = this._TimingCard.Add(Pane.Link("Change timing", () =>
             {
                 fields.Visible = fields.Visible == false;

@@ -495,29 +495,8 @@ namespace SAM.Picker
             this.Text = "Steam Achievement Manager";
 
             // --- Title, live count and the update notice
-            this._TitleLabel = new Label
-            {
-                Text = "Library",
-                AutoSize = true,
-                Font = Theme.MakeFont(20f, FontStyle.Bold, display: true),
-                Margin = new Padding(0, 0, 0, Theme.S(2)),
-            };
-            this._SubtitleLabel = new Label
-            {
-                AutoSize = true,
-                Tag = "muted",
-                UseMnemonic = false,
-                Margin = new Padding(Theme.S(4), 0, 0, 0), // in line with the title's first letter
-            };
-            var titleStack = new FlowLayoutPanel
-            {
-                FlowDirection = FlowDirection.TopDown,
-                WrapContents = false,
-                AutoSize = true,
-                Margin = Padding.Empty,
-            };
-            titleStack.Controls.Add(this._TitleLabel);
-            titleStack.Controls.Add(this._SubtitleLabel);
+            this._TitleLabel = Pane.Title("Library");
+            this._SubtitleLabel = Pane.Subtitle();
 
             // A newer release on GitHub (see UpdateCheck): hidden until there is one.
             this._UpdateLink = new LinkLabel
@@ -529,7 +508,6 @@ namespace SAM.Picker
                 Margin = new Padding(0, Theme.S(2), 0, 0),
             };
             this._UpdateLink.LinkClicked += this.OnUpdateLinkClicked;
-            titleStack.Controls.Add(this._UpdateLink);
 
             this._MessageTimer = new System.Windows.Forms.Timer(this.components) { Interval = 4000 };
             this._MessageTimer.Tick += (sender, e) =>
@@ -563,8 +541,6 @@ namespace SAM.Picker
             this._Menu.Add("Help", "F1", () => this.OpenHelp());
             this._Menu.Add("Keyboard shortcuts", "Ctrl+/", () => this.ShowShortcuts());
             this._MenuButton = this._Menu.CreateButton();
-            this._MenuButton.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            this._MenuButton.Margin = new Padding(0, Theme.S(4), 0, 0);
             tips.SetToolTip(this._MenuButton, "Add a game, reload, theme and help");
             this.FormClosed += (sender, e) =>
             {
@@ -572,28 +548,14 @@ namespace SAM.Picker
                 this._ThemeFlyout?.Dispose();
             };
 
-            var header = new TableLayoutPanel
-            {
-                Dock = DockStyle.Top,
-                AutoSize = true,
-                ColumnCount = 2,
-                RowCount = 1,
-                Margin = Padding.Empty,
-                Padding = new Padding(Pane.TitleInset, Theme.S(18), Pane.Edge, Theme.S(6)),
-            };
-            header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            header.Controls.Add(titleStack, 0, 0);
-            header.Controls.Add(this._MenuButton, 1, 0);
+            var header = Pane.Header(this._MenuButton, this._TitleLabel, this._SubtitleLabel, this._UpdateLink);
 
             // --- Tabs
             this._Pivot = new PivotBar("Library", "Schedules")
             {
-                Dock = DockStyle.Top,
                 AccessibleName = "Library pages",
             };
-            var pivotHost = new Panel { Dock = DockStyle.Top, Height = this._Pivot.Height, Padding = new Padding(Pane.Edge - PivotBar.TextInset, 0, 0, 0) };
-            pivotHost.Controls.Add(this._Pivot);
+            var pivotHost = Pane.Tabs(this._Pivot);
 
             // --- Pages
             this._LibraryPage = this.CreateLibraryPage(tips);

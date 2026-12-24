@@ -25,6 +25,64 @@ namespace SAM.UI
         // the label starts that much before Edge.
         public static int TitleInset => Theme.S(16);
 
+        // The top of a window: its title, the line under it, then the tabs.
+        public static Label Title(string text) => new()
+        {
+            Text = text,
+            AutoSize = true,
+            AutoEllipsis = true,
+            UseMnemonic = false,
+            Font = Theme.MakeFont(20f, FontStyle.Bold, display: true),
+            Margin = new Padding(0, 0, 0, Theme.S(2)),
+        };
+
+        public static Label Subtitle() => new()
+        {
+            AutoSize = true,
+            Tag = "muted",
+            UseMnemonic = false,
+            Margin = new Padding(Theme.S(4), 0, 0, 0), // in line with the title's first letter
+        };
+
+        // The title lines on the left, the "···" menu's button on the right.
+        public static TableLayoutPanel Header(ModernButton menuButton, params Control[] lines)
+        {
+            var stack = new FlowLayoutPanel
+            {
+                FlowDirection = FlowDirection.TopDown,
+                WrapContents = false,
+                AutoSize = true,
+                Margin = Padding.Empty,
+            };
+            stack.Controls.AddRange(lines);
+
+            menuButton.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            menuButton.Margin = new Padding(0, Theme.S(4), 0, 0);
+            var header = new TableLayoutPanel
+            {
+                Dock = DockStyle.Top,
+                AutoSize = true,
+                ColumnCount = 2,
+                RowCount = 1,
+                Margin = Padding.Empty,
+                Padding = new Padding(TitleInset, Theme.S(18), Edge, Theme.S(6)),
+            };
+            header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            header.Controls.Add(stack, 0, 0);
+            header.Controls.Add(menuButton, 1, 0);
+            return header;
+        }
+
+        // The tabs, their text in line with the title.
+        public static Panel Tabs(PivotBar pivot)
+        {
+            pivot.Dock = DockStyle.Top;
+            var host = new Panel { Dock = DockStyle.Top, Height = pivot.Height, Padding = new Padding(Edge - PivotBar.TextInset, 0, 0, 0) };
+            host.Controls.Add(pivot);
+            return host;
+        }
+
         // The scrolling column the cards go in. Its scroll bar takes room only while it shows
         // (a short window), so the gap to the content stays the same otherwise.
         public static FlowLayoutPanel Column()
@@ -639,7 +697,7 @@ namespace SAM.UI
         public const string Achievements = "usage";
         public const string Statistics = "usage";
         public const string Schedule = "scheduling-achievements";
-        public const string Schedules = "the-schedules-window";
+        public const string Schedules = "the-schedules-tab";
         public const string Steam = "steam-is-not-running";
 
         public static void Open(IWin32Window owner, string section)
