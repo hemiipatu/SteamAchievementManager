@@ -26,6 +26,9 @@ theme.txt
 [Tt]est[Rr]esult*/
 *.binlog
 *.log
+[Ll]og/
+*.coverage
+*.coveragexml
 
 # Visual Studio
 .vs/
@@ -40,6 +43,7 @@ theme.txt
 *.nupkg
 *.snupkg
 **/[Pp]ackages/*
+!**/[Pp]ackages/build/
 nuget.config
 
 # ReSharper
@@ -61,8 +65,14 @@ _ReSharper*/
 
 # OS and editor leftovers
 Thumbs.db
+ehthumbs.db
 Desktop.ini
+$RECYCLE.BIN/
 .DS_Store
+._*
+.directory
+.Trash-*
 *~
 ~$*
 *.tmp
+*.swp
