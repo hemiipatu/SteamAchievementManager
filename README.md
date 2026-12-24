@@ -250,13 +250,13 @@ To update SAM, replace the program files and keep `data/`. Files from older vers
   - Theme and palette (including Windows high contrast), Windows 11 style controls, the left-column cards (`Panes.cs`), themed message boxes, slim scroll bars and animation helpers
   - Screen reader announcements (`Announce.cs`) and small remembered settings such as window sizes (`Settings.cs`)
   - Loads the window icons embedded in each exe (`Embedded.cs`)
-  - Portable file locations (`AppPaths.cs`), the shared HTTP client (`Http.cs`) and invariant-culture formatting (`InvariantShorthand.cs`)
+  - Downloaded icons and logos kept on disk (`ImageFiles.cs`), portable file locations (`AppPaths.cs`), the shared HTTP client (`Http.cs`) and invariant-culture formatting (`InvariantShorthand.cs`)
 - **Best for:** Compiled into both executables
 
 ### 5. **SAM.Tests** - Tests
 - **Platform:** .NET 10
 - **Features:**
-  - Covers schedule timing, wait adjustment, auto-resume, sorting, palette, KeyValue parsing, game art cropping and letter tiles, and the messages for games Steam has no stats for
+  - Covers schedule timing, wait adjustment, auto-resume, the queue, achievement sets, the update check, sorting, palette, KeyValue parsing, game art cropping and letter tiles, and the messages for games Steam has no stats for
 - **Best for:** Checking changes before a build
 
 ## ⚙️ Configuration
@@ -337,7 +337,7 @@ Delete `cache\` (or any folder inside it) to free space or force fresh downloads
 - **No installation:** SAM writes nothing to the registry, and nothing to `%LOCALAPPDATA%` apart from moving files left there by older versions into its own folder once. It only reads the Steam install path and the Windows light/dark setting from the registry.
 - **Local storage:** Settings, schedules and caches stay in the SAM folder.
 - **No credentials:** SAM uses the running Steam client; it never asks for a password or a Steam Web API key.
-- **Network use:** The game list from `gib.me`, logos and icons from Steam's CDNs, and public profile data from Steam Community for schedules.
+- **Network use:** The game list from `gib.me`, logos and icons from Steam's CDNs, and public profile data from Steam Community for schedules. Release builds also ask GitHub for the latest release (see [Update Check](#update-check)).
 - **Leaderboard rules:** Automated or edited unlocks may violate Steam Hunters or other leaderboard rules.
 
 To report a vulnerability privately, see the [Security Policy](SECURITY.md).
@@ -421,7 +421,7 @@ To report issues or suggest improvements:
 3. **Provide details:**
    - Windows version
    - Which window was open (`SAM.Picker.exe` or `SAM.Game.exe`) and the game's app ID
-   - Full error message or description of unexpected behavior
+   - Full error message or description of unexpected behaviour
    - Steps to reproduce the issue
 
 ## 🔗 Related Resources

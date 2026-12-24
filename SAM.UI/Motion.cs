@@ -23,8 +23,6 @@ namespace SAM.UI
 
         public double Value { get; private set; }
 
-        public double Target => this._To;
-
         public bool Running => this._Timer?.Enabled == true;
 
         public event Action Changed;

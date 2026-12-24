@@ -19,7 +19,6 @@ namespace SAM.UI
         public static readonly string Invert = ((char)0xE8AB).ToString();
         public static readonly string Add = ((char)0xE710).ToString();
         public static readonly string Search = ((char)0xE721).ToString();
-        public static readonly string Download = ((char)0xE896).ToString();
         public static readonly string Clear = ((char)0xE711).ToString();
         public static readonly string Image = ((char)0xEB9F).ToString();
         public static readonly string System = ((char)0xE770).ToString();

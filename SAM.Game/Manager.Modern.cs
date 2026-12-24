@@ -429,32 +429,7 @@ namespace SAM.Game
             this._Tips = tips;
 
             // --- Header: game name and subtitle, the "···" menu on the right
-            var titleLabel = new Label
-            {
-                Text = title,
-                AutoSize = true,
-                AutoEllipsis = true,
-                UseMnemonic = false,
-                Font = Theme.MakeFont(20f, FontStyle.Bold, display: true),
-                Margin = new Padding(0, 0, 0, Theme.S(2)),
-            };
-            this._SubtitleLabel = new Label
-            {
-                AutoSize = true,
-                Tag = "muted",
-                UseMnemonic = false,
-                Margin = new Padding(Theme.S(4), 0, 0, 0),
-            };
-            var titleStack = new FlowLayoutPanel
-            {
-                FlowDirection = FlowDirection.TopDown,
-                WrapContents = false,
-                AutoSize = true,
-                Margin = Padding.Empty,
-            };
-            titleStack.Controls.Add(titleLabel);
-            titleStack.Controls.Add(this._SubtitleLabel);
-
+            this._SubtitleLabel = Pane.Subtitle();
             this._AchievementListView.RowToggled += (sender, e) => this.UpdateSubtitle();
             this._StatisticsDataGridView.CellValueChanged += (sender, e) => this.UpdateSubtitle();
 
@@ -472,8 +447,6 @@ namespace SAM.Game
             this._Menu.Add("Help for this screen", "F1", this.OpenHelp);
             this._Menu.Add("Keyboard shortcuts", "Ctrl+/", this.ShowShortcuts);
             this._MenuButton = this._Menu.CreateButton();
-            this._MenuButton.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            this._MenuButton.Margin = new Padding(0, Theme.S(4), 0, 0);
             tips.SetToolTip(this._MenuButton, "Reload, reset, theme and help");
             this.FormClosed += (sender, e) =>
             {
@@ -481,28 +454,14 @@ namespace SAM.Game
                 this._ThemeFlyout?.Dispose();
             };
 
-            var header = new TableLayoutPanel
-            {
-                Dock = DockStyle.Top,
-                AutoSize = true,
-                ColumnCount = 2,
-                RowCount = 1,
-                Margin = Padding.Empty,
-                Padding = new Padding(Pane.TitleInset, Theme.S(18), Pane.Edge, Theme.S(6)),
-            };
-            header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            header.Controls.Add(titleStack, 0, 0);
-            header.Controls.Add(this._MenuButton, 1, 0);
+            var header = Pane.Header(this._MenuButton, Pane.Title(title), this._SubtitleLabel);
 
             // --- Tabs instead of the old tab strip
             this._Pivot = new PivotBar("Achievements", "Statistics", "Schedule")
             {
-                Dock = DockStyle.Top,
                 AccessibleName = "Game pages",
             };
-            var pivotHost = new Panel { Dock = DockStyle.Top, Height = this._Pivot.Height, Padding = new Padding(Pane.Edge - PivotBar.TextInset, 0, 0, 0) };
-            pivotHost.Controls.Add(this._Pivot);
+            var pivotHost = Pane.Tabs(this._Pivot);
             this._Pivot.SelectedIndexChanged += (sender, e) => this._MainTabControl.SelectedIndex = this._Pivot.SelectedIndex;
             this._MainTabControl.SelectedIndexChanged += (sender, e) =>
             {

@@ -1,12 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
-using System.Drawing.Drawing2D;
-using System.Drawing.Imaging;
 using System.IO;
 using System.Net;
 using System.Net.Http;
-using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading.Tasks;
@@ -65,7 +62,7 @@ namespace SAM.Picker
             foreach (var url in urls)
             {
                 string path = PathFor(url, ".img");
-                byte[] cached = TryRead(path);
+                byte[] cached = ImageFiles.TryRead(path);
                 if (cached != null)
                 {
                     var bitmap = Decode(cached, size);
@@ -73,7 +70,7 @@ namespace SAM.Picker
                     {
                         return (bitmap, false);
                     }
-                    TryDelete(path); // corrupt or truncated; fetch it again
+                    ImageFiles.TryDelete(path); // corrupt or truncated; fetch it again
                 }
             }
 
@@ -102,8 +99,8 @@ namespace SAM.Picker
                 var bitmap = result == Fetch.Loaded ? Decode(data, size) : null;
                 if (bitmap != null)
                 {
-                    TryWrite(PathFor(url, ".img"), data, replace: false);
-                    TryDelete(missingPath);
+                    ImageFiles.TryWrite(PathFor(url, ".img"), data);
+                    ImageFiles.TryDelete(missingPath);
                     return (bitmap, false);
                 }
                 // Not there, or not an image: try the next address.
@@ -111,7 +108,7 @@ namespace SAM.Picker
 
             if (transient == false)
             {
-                TryWrite(missingPath, Array.Empty<byte>(), replace: true); // replaced, so its time is now
+                ImageFiles.TryWrite(missingPath, Array.Empty<byte>(), replace: true); // replaced, so its time is now
             }
             return (null, transient);
         }
@@ -145,40 +142,9 @@ namespace SAM.Picker
             }
         }
 
-        // Decodes and resizes to exactly the list's logo size with high-quality scaling, so the
-        // UI thread only has to copy the result in. An image of another shape (a store header) is
-        // cropped from its centre to fill the space rather than stretched.
-        private static Bitmap Decode(byte[] data, Size size)
-        {
-            try
-            {
-                using (var stream = new MemoryStream(data, false))
-                using (var source = new Bitmap(stream))
-                {
-                    var result = new Bitmap(size.Width, size.Height, PixelFormat.Format24bppRgb);
-                    using (var g = Graphics.FromImage(result))
-                    using (var attributes = new ImageAttributes())
-                    {
-                        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                        g.CompositingQuality = CompositingQuality.HighQuality;
-                        attributes.SetWrapMode(WrapMode.TileFlipXY); // no dark fringe at the edges
-                        var crop = GameArt.CoverCrop(source.Size, size);
-                        g.DrawImage(
-                            source,
-                            new Rectangle(0, 0, size.Width, size.Height),
-                            crop.X, crop.Y, crop.Width, crop.Height,
-                            GraphicsUnit.Pixel,
-                            attributes);
-                    }
-                    return result;
-                }
-            }
-            catch (Exception e) when (e is ArgumentException || e is ExternalException || e is OutOfMemoryException)
-            {
-                return null;
-            }
-        }
+        // An image of another shape (a store header) is cropped from its centre to fill the space
+        // rather than stretched.
+        private static Bitmap Decode(byte[] data, Size size) => ImageFiles.Decode(data, size, GameArt.CoverCrop);
 
         private static bool IsRecent(string path, TimeSpan age)
         {
@@ -189,59 +155,6 @@ namespace SAM.Picker
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
             {
                 return false;
-            }
-        }
-
-        private static byte[] TryRead(string path)
-        {
-            try
-            {
-                return File.Exists(path) ? File.ReadAllBytes(path) : null;
-            }
-            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
-            {
-                return null;
-            }
-        }
-
-        // Writes through a temporary file, so a reader never sees half a file. Without replace, an
-        // existing file is kept (another download got there first).
-        private static void TryWrite(string path, byte[] data, bool replace)
-        {
-            string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-            try
-            {
-                System.IO.Directory.CreateDirectory(Directory);
-                File.WriteAllBytes(temporary, data);
-                if (File.Exists(path) == true)
-                {
-                    if (replace == false)
-                    {
-                        return;
-                    }
-                    File.Delete(path);
-                }
-                File.Move(temporary, path);
-            }
-            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
-            {
-                // Caching is best effort (e.g. SAM in a read-only folder).
-            }
-            finally
-            {
-                TryDelete(temporary); // gone already when it was moved into place
-            }
-        }
-
-        private static void TryDelete(string path)
-        {
-            try
-            {
-                File.Delete(path);
-            }
-            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
-            {
-                // ignore
             }
         }
     }
