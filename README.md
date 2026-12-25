@@ -366,6 +366,8 @@ dotnet run --project SAM.Tests/ScheduleTests.csproj
 
 ### Screenshots
 
+`docs/images/dark/` holds the same pictures in dark mode, for the website. `THEMES=dark` or `THEMES=light` in front of the command below takes only one set.
+
 The screenshots in `docs/images/` come from demo data, not a real account. `tools/Screenshots/` builds SAM's own
 library and game windows from their source, with a stand-in for Steam and the network that serves made-up
 games, achievements, art and players, so nothing talks to Steam or goes online. It takes the ones in this file and the
@@ -399,6 +401,7 @@ On Windows, build `tools\Screenshots\Screenshots.csproj` and run `tools\Screensh
 | `.github/dependabot.yml` | Weekly dependency updates | All |
 | `docs/INSTALLATION_GUIDE.md` | Installation, verification, updating and uninstallation | All |
 | `docs/GALLERY.md` | Screenshots of every part of SAM | All |
+| `docs/site/` | Text for the project's [website](https://hemiipatu.github.io/) | All |
 | `docs/images/` | Screenshots used in the README, guide and gallery | All |
 | `tools/Screenshots/` | Retakes the screenshots from demo data (see [Screenshots](#screenshots)) | Windows |
 | `dist/` | Build output: `SteamAchievementManager/` (the portable SAM folder) and `SteamAchievementManager-Debug/` | Windows |

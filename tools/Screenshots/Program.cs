@@ -15,11 +15,12 @@ using SAM.UI;
 namespace SAM.Screenshots
 {
     // Opens SAM's library and game windows on the made-up data, steps through them and saves
-    // a PNG of each view. Usage: SamScreenshots.exe [output folder]
-    // (default: docs\images in the repository). See take.sh.
+    // a PNG of each view. Usage: SamScreenshots.exe [output folder] [dark]
+    // (default: docs\images in the repository). With "dark", the same views in dark mode. See take.sh.
     internal static class Program
     {
         private static string _Output;
+        private static ThemeMode _Mode = ThemeMode.Light;
         private static readonly List<string> _Saved = new();
 
         [STAThread]
@@ -29,6 +30,11 @@ namespace SAM.Screenshots
                 ? args[0]
                 : Path.Combine(AppDomain.CurrentDomain.BaseDirectory, @"..\..\..\docs\images"));
 
+            if (args.Contains("dark"))
+            {
+                _Mode = ThemeMode.Dark;
+            }
+
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
 
@@ -37,7 +43,7 @@ namespace SAM.Screenshots
             DemoFiles.Prepare();
             DemoHttp.Install();
             Theme.Initialize();
-            Theme.SetMode(ThemeMode.Light);
+            Theme.SetMode(_Mode);
 
             Exception failure = null;
             var start = new Timer { Interval = 1 };
@@ -97,7 +103,7 @@ namespace SAM.Screenshots
             SetCheck(picker, "Games without achievements", true);
             await ChooseSort(picker, LibrarySort.ProgressDescending);
             var size = picker.Size;
-            picker.Height += 200; // room for the menu under Sort by
+            picker.Height += 330; // room for the menu under Sort by
             SortButton(picker).PerformClick();
             await Settle();
             var flyout = OpenFlyout();
@@ -110,11 +116,14 @@ namespace SAM.Screenshots
             await ChooseSort(picker, LibrarySort.NameAscending);
             await WaitUntil(() => PickerIdle(picker), "the library's art");
 
-            Theme.SetMode(ThemeMode.Dark);
-            await Settle();
-            Save(WindowCapture.Capture(picker), @"gallery\dark-games.png");
-            Theme.SetMode(ThemeMode.Light);
-            await Settle();
+            if (_Mode == ThemeMode.Light)
+            {
+                Theme.SetMode(ThemeMode.Dark);
+                await Settle();
+                Save(WindowCapture.Capture(picker), @"gallery\dark-games.png");
+                Theme.SetMode(_Mode);
+                await Settle();
+            }
 
             // --- A game's achievements and statistics
             var manager = await OpenGame(DemoData.ShownGame, new Point(80, 70));
@@ -139,11 +148,14 @@ namespace SAM.Screenshots
             Save(WindowCapture.Capture(manager), @"gallery\game-statistics.png");
             Field<TabControl>(manager, "_MainTabControl").SelectedIndex = 0;
 
-            Theme.SetMode(ThemeMode.Dark);
-            await Settle();
-            Save(WindowCapture.Capture(manager), @"gallery\dark-game.png");
-            Theme.SetMode(ThemeMode.Light);
-            await Settle();
+            if (_Mode == ThemeMode.Light)
+            {
+                Theme.SetMode(ThemeMode.Dark);
+                await Settle();
+                Save(WindowCapture.Capture(manager), @"gallery\dark-game.png");
+                Theme.SetMode(_Mode);
+                await Settle();
+            }
 
             // The Schedule tab, before a profile is chosen
             Field<TabControl>(manager, "_MainTabControl").SelectedIndex = 2;
@@ -264,9 +276,10 @@ namespace SAM.Screenshots
             return null;
         }
 
-        private static void Save(Bitmap image, string name)
+        private static void Save(Bitmap capture, string name)
         {
-            using (image)
+            using (capture)
+            using (var image = WindowCapture.WithoutFrame(capture))
             {
                 string path = Path.Combine(_Output, name);
                 Directory.CreateDirectory(Path.GetDirectoryName(path));

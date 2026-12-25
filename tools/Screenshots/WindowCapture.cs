@@ -1,6 +1,8 @@
 using System;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
@@ -73,7 +75,23 @@ namespace SAM.Screenshots
             }
         }
 
-        // A window with a popup (a flyout) drawn over it where it sits on screen.
+        // The picture without the black lines at its edges, where Windows draws the window's border itself.
+        public static Bitmap WithoutFrame(Bitmap image)
+        {
+            bool Black(int x, int y) => (image.GetPixel(x, y).ToArgb() & 0xFFFFFF) == 0;
+            bool Column(int x) => Enumerable.Range(image.Height / 4, image.Height / 2).All(y => Black(x, y));
+            bool Row(int y) => Enumerable.Range(image.Width / 4, image.Width / 2).All(x => Black(x, y));
+
+            int left = 0, top = 0, right = image.Width, bottom = image.Height;
+            while (left < 4 && Column(left)) left++;
+            while (image.Width - right < 4 && Column(right - 1)) right--;
+            while (top < 4 && Row(top)) top++;
+            while (image.Height - bottom < 4 && Row(bottom - 1)) bottom--;
+            return image.Clone(Rectangle.FromLTRB(left, top, right, bottom), image.PixelFormat);
+        }
+
+        // A window with a popup (a flyout) drawn over it where it sits on screen, with the thin rounded
+        // outline Windows gives it, which isn't in its own picture.
         public static Bitmap Capture(Form form, Form popup)
         {
             var image = Capture(form);
@@ -82,7 +100,22 @@ namespace SAM.Screenshots
             {
                 var at = Bounds(popup);
                 var origin = Bounds(form);
-                g.DrawImageUnscaled(top, at.X - origin.X, at.Y - origin.Y);
+                var place = new Rectangle(at.X - origin.X, at.Y - origin.Y, top.Width - 1, top.Height - 1);
+                int corner = 16 * form.DeviceDpi / 96;
+                using (var fill = new TextureBrush(top))
+                using (var line = new Pen(Color.FromArgb(0xCC, 0xCC, 0xCC)))
+                using (var shape = new GraphicsPath())
+                {
+                    shape.AddArc(place.X, place.Y, corner, corner, 180, 90);
+                    shape.AddArc(place.Right - corner, place.Y, corner, corner, 270, 90);
+                    shape.AddArc(place.Right - corner, place.Bottom - corner, corner, corner, 0, 90);
+                    shape.AddArc(place.X, place.Bottom - corner, corner, corner, 90, 90);
+                    shape.CloseFigure();
+                    fill.TranslateTransform(place.X, place.Y);
+                    g.SmoothingMode = SmoothingMode.AntiAlias;
+                    g.FillPath(fill, shape);
+                    g.DrawPath(line, shape);
+                }
             }
             return image;
         }

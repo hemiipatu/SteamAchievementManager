@@ -5,6 +5,7 @@
 # Run from WSL on Windows: it builds with the .NET SDK in WSL and runs the tool on Windows, where SAM's windows open
 # briefly on the desktop. Needs the .NET 10 SDK (or newer) in WSL.
 # Usage: tools/Screenshots/take.sh [output folder]   (default: docs/images)
+# Two passes: the output folder, then the same views in dark mode in its dark folder. THEMES=dark (or light) takes one.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -13,7 +14,10 @@ OUT="${1:-$ROOT/docs/images}"
 
 dotnet build "$HERE/Screenshots.csproj" -c Release -p:Platform=x86 -nologo -v quiet
 
-mkdir -p "$OUT"
+mkdir -p "$OUT/dark"
 # The tool's working files (demo data, SAM's data and cache folders) stay in its bin folder.
 cd "$HERE/bin"
-./SamScreenshots.exe "$(wslpath -w "$(cd "$OUT" && pwd)")"
+for THEME in ${THEMES:-light dark}; do
+	if [ "$THEME" = dark ]; then TARGET="$OUT/dark"; else TARGET="$OUT"; fi
+	./SamScreenshots.exe "$(wslpath -w "$(cd "$TARGET" && pwd)")" "$THEME"
+done
