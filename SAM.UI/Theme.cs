@@ -532,6 +532,10 @@ namespace SAM.UI
 
                 default:
                     c.BackColor = back;
+                    if (c is ScrollableControl { AutoScroll: true })
+                    {
+                        SetControlTheme(c, "DarkMode_Explorer", null);
+                    }
                     StyleChildren(c, back);
                     return;
             }
