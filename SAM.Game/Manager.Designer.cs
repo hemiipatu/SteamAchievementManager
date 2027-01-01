@@ -105,7 +105,7 @@
             this.Icon = global::SAM.Game.Resources.WindowIcon;
             this.MinimumSize = new System.Drawing.Size(640, 50);
             this.Name = "Manager";
-            this.Text = "Steam Achievement Manager 7.0";
+            this.Text = "Steam Achievement Manager";
             this._MainTabControl.ResumeLayout(false);
             this._AchievementsTabPage.ResumeLayout(false);
             this._StatisticsTabPage.ResumeLayout(false);

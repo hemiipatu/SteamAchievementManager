@@ -23,7 +23,6 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
-using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
 using System.IO;
@@ -167,9 +166,6 @@ namespace SAM.Picker
             this.ResumeSchedules();
         }
 
-        // Reopens the game window for every achievement schedule that was still running when SAM
-        // was closed; the game window then resumes the schedule by itself. Schedules already
-        // running in an open game window are left alone.
         public LibrarySort Sort
         {
             get => this._Sort;
@@ -465,80 +461,37 @@ namespace SAM.Picker
             }
         }
 
+        // Reopens the game window for every achievement schedule that was still running when SAM
+        // was closed; the game window then resumes the schedule by itself. Schedules already
+        // running in an open game window are left alone.
         private void ResumeSchedules()
         {
+            ulong accountId = this._SteamClient.SteamUser.GetSteamId();
+
+            // A queued schedule whose turn came while SAM was closed starts now.
             try
             {
-                string directory = SAM.UI.AppPaths.Schedules;
-                if (Directory.Exists(directory) == false)
-                {
-                    return;
-                }
-
-                ulong accountId = this._SteamClient.SteamUser.GetSteamId();
-
-                // A queued schedule whose turn came while SAM was closed starts now.
-                try
-                {
-                    SAM.Game.ScheduleControl.KeepQueueMoving(accountId);
-                }
-                catch (Exception e) when (e is TimeoutException || SAM.Game.ScheduleFiles.IsFileProblem(e))
-                {
-                    // It starts the next time the queue is checked.
-                }
-
-                string prefix = accountId.ToString(CultureInfo.InvariantCulture) + "_";
-                foreach (var path in Directory.GetFiles(directory, prefix + "*.xml"))
-                {
-                    string suffix = Path.GetFileNameWithoutExtension(path).Substring(prefix.Length);
-                    if (uint.TryParse(suffix, NumberStyles.None, CultureInfo.InvariantCulture, out uint gameId) == false ||
-                        gameId == 0 ||
-                        IsScheduleActive(path) == false)
-                    {
-                        continue;
-                    }
-
-                    if (SAM.Game.ScheduleControl.IsScheduleOpen(accountId, gameId) == true)
-                    {
-                        continue;
-                    }
-
-                    try
-                    {
-                        Process.Start("SAM.Game.exe", gameId.ToString(CultureInfo.InvariantCulture));
-                    }
-                    catch (Win32Exception)
-                    {
-                        // Leave it; the schedule still resumes when the game is opened manually.
-                    }
-                }
+                SAM.Game.ScheduleControl.KeepQueueMoving(accountId);
             }
-            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            catch (Exception e) when (e is TimeoutException || SAM.Game.ScheduleFiles.IsFileProblem(e))
             {
-                // Auto-resume is best effort.
+                // It starts the next time the queue is checked.
             }
-        }
 
-        // Reads the schedule file written by SAM.Game: <AchievementSchedule> with <Active>,
-        // <Position> and <Items><ScheduledAchievement/>...</Items>.
-        private static bool IsScheduleActive(string path)
-        {
             try
             {
-                using var reader = XmlReader.Create(path, new XmlReaderSettings
+                foreach (var (gameId, _) in SAM.Game.ScheduleFiles.List(accountId))
                 {
-                    DtdProcessing = DtdProcessing.Prohibit,
-                    XmlResolver = null,
-                });
-                var navigator = new XPathDocument(reader).CreateNavigator();
-                bool active = navigator.SelectSingleNode("/AchievementSchedule/Active")?.ValueAsBoolean == true;
-                int position = navigator.SelectSingleNode("/AchievementSchedule/Position")?.ValueAsInt ?? 0;
-                int count = Convert.ToInt32(navigator.Evaluate("count(/AchievementSchedule/Items/ScheduledAchievement)"), CultureInfo.InvariantCulture);
-                return active == true && position < count;
+                    if (SAM.Game.ScheduleControl.IsScheduleOpen(accountId, gameId) == false &&
+                        SAM.Game.ScheduleControl.ShouldResume(accountId, gameId) == true)
+                    {
+                        SAM.Game.ScheduleControl.LaunchGame(gameId);
+                    }
+                }
             }
-            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is XmlException || e is FormatException || e is InvalidCastException)
+            catch (Exception e) when (SAM.Game.ScheduleFiles.IsFileProblem(e))
             {
-                return false;
+                // Best effort: the schedule still resumes when the game is opened manually.
             }
         }
 
@@ -573,9 +526,9 @@ namespace SAM.Picker
         }
 
         // Downloads games.xml with a conditional request against a local cache, so an unchanged
-        // list is not downloaded again, and the cached copy is used when the server is unreachable.
-        // Runs on the list worker thread.
-        private static byte[] DownloadGameList()
+        // list is not downloaded again, and the cached copy is used when the server is unreachable or
+        // answers with something that isn't a game list. Runs on the list worker thread.
+        private static List<KeyValuePair<uint, string>> DownloadGameList()
         {
             string cachePath = GameListCachePath;
             string metaPath = cachePath + ".meta";
@@ -621,23 +574,29 @@ namespace SAM.Picker
             }
             catch (Exception e) when (cached != null && (e is HttpRequestException || e is TaskCanceledException))
             {
-                return cached; // offline: fall back to the last good list
+                return ParseGameList(cached); // offline: fall back to the last good list
             }
 
             using (response)
             {
-                if (response.StatusCode == HttpStatusCode.NotModified && cached != null)
+                if (response.IsSuccessStatusCode == false && cached != null) // 304 Not Modified, or an error
                 {
-                    return cached;
-                }
-
-                if (response.IsSuccessStatusCode == false && cached != null)
-                {
-                    return cached;
+                    return ParseGameList(cached);
                 }
 
                 response.EnsureSuccessStatusCode();
                 var bytes = response.Content.ReadAsByteArrayAsync().GetAwaiter().GetResult();
+
+                // Read before it is saved, so a broken answer never replaces the last good list.
+                List<KeyValuePair<uint, string>> games;
+                try
+                {
+                    games = ParseGameList(bytes);
+                }
+                catch (Exception e) when (cached != null && (e is XmlException || e is FormatException))
+                {
+                    return ParseGameList(cached);
+                }
 
                 try
                 {
@@ -663,32 +622,34 @@ namespace SAM.Picker
                     // Caching is best effort.
                 }
 
-                return bytes;
+                return games;
             }
+        }
+
+        // The app IDs and types in games.xml.
+        private static List<KeyValuePair<uint, string>> ParseGameList(byte[] bytes)
+        {
+            List<KeyValuePair<uint, string>> pairs = new();
+            using MemoryStream stream = new(bytes, false);
+            using var reader = XmlReader.Create(stream, new XmlReaderSettings
+            {
+                DtdProcessing = DtdProcessing.Prohibit,
+                XmlResolver = null,
+            });
+            var nodes = new XPathDocument(reader).CreateNavigator().Select("/games/game");
+            while (nodes.MoveNext() == true)
+            {
+                string type = nodes.Current.GetAttribute("type", "");
+                pairs.Add(new((uint)nodes.Current.ValueAsLong, string.IsNullOrEmpty(type) ? "normal" : type));
+            }
+            return pairs.Count > 0 ? pairs : throw new XmlException("The game list has no games in it.");
         }
 
         private void DoDownloadList(object sender, DoWorkEventArgs e)
         {
             var worker = (BackgroundWorker)sender;
 
-            byte[] bytes = DownloadGameList();
-
-            List<KeyValuePair<uint, string>> pairs = new();
-            using (MemoryStream stream = new(bytes, false))
-            {
-                XPathDocument document = new(stream);
-                var navigator = document.CreateNavigator();
-                var nodes = navigator.Select("/games/game");
-                while (nodes.MoveNext() == true)
-                {
-                    string type = nodes.Current.GetAttribute("type", "");
-                    if (string.IsNullOrEmpty(type) == true)
-                    {
-                        type = "normal";
-                    }
-                    pairs.Add(new((uint)nodes.Current.ValueAsLong, type));
-                }
-            }
+            var pairs = DownloadGameList();
 
             // UI controls and _Games must only be touched on the UI thread: report progress and
             // return the owned games as the result, merged in OnDownloadList.
@@ -1223,9 +1184,7 @@ namespace SAM.Picker
 
         private void OnTimer(object sender, EventArgs e)
         {
-            this._CallbackTimer.Enabled = false;
             this._SteamClient.RunCallbacks(false);
-            this._CallbackTimer.Enabled = true;
         }
 
         private void OnActivateGame(object sender, EventArgs e)
@@ -1244,13 +1203,13 @@ namespace SAM.Picker
 
             try
             {
-                Process.Start("SAM.Game.exe", info.Id.ToString(CultureInfo.InvariantCulture));
+                SAM.Game.ScheduleControl.LaunchGame(info.Id);
             }
-            catch (Win32Exception)
+            catch (InvalidOperationException ex)
             {
                 SAM.UI.ThemedMessageBox.Show(
                     this,
-                    "Failed to start SAM.Game.exe.",
+                    ex.Message,
                     "Error",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Error);

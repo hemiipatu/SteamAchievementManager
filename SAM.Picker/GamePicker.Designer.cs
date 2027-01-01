@@ -67,7 +67,7 @@
             this.Controls.Add(this._GameGrid);
             this.Icon = global::SAM.Picker.Resources.WindowIcon;
             this.Name = "GamePicker";
-            this.Text = "Steam Achievement Manager 7.0 | Pick a game... Any game...";
+            this.Text = "Steam Achievement Manager";
             this.ResumeLayout(false);
             this.PerformLayout();
         }

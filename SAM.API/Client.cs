@@ -138,24 +138,33 @@ namespace SAM.API
                 return;
             }
 
+            // The finally blocks keep callbacks coming after one of them throws: otherwise the window
+            // would stay open but never hear from Steam again.
             this._RunningCallbacks = true;
-
-            Types.CallbackMessage message;
-            while (Steam.GetCallback(this._Pipe, out message, out _) == true)
+            try
             {
-                var callbackId = message.Id;
-                for (int i = 0; i < this._Callbacks.Count; i++)
+                while (Steam.GetCallback(this._Pipe, out var message, out _) == true)
                 {
-                    var callback = this._Callbacks[i];
-                    if (callback.Id == callbackId && callback.IsServer == server)
+                    try
                     {
-                        callback.Run(message.ParamPointer);
+                        foreach (var callback in this._Callbacks)
+                        {
+                            if (callback.Id == message.Id && callback.IsServer == server)
+                            {
+                                callback.Run(message.ParamPointer);
+                            }
+                        }
+                    }
+                    finally
+                    {
+                        Steam.FreeLastCallback(this._Pipe);
                     }
                 }
-                Steam.FreeLastCallback(this._Pipe);
             }
-
-            this._RunningCallbacks = false;
+            finally
+            {
+                this._RunningCallbacks = false;
+            }
         }
     }
 }

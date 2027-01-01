@@ -25,6 +25,9 @@ using System.IO;
 using System.Runtime.InteropServices;
 using Microsoft.Win32;
 
+// Windows' own DLLs are only loaded from System32, never from SAM's folder.
+[assembly: DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+
 namespace SAM.API
 {
     public static class Steam

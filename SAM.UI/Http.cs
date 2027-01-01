@@ -46,6 +46,7 @@ namespace SAM.UI
             })
             {
                 Timeout = TimeSpan.FromSeconds(30),
+                MaxResponseContentBufferSize = 32 * 1024 * 1024, // the biggest download, the game list, is about 2 MB
             };
         }
     }

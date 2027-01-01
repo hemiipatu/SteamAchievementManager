@@ -492,7 +492,6 @@ namespace SAM.Picker
         {
             this.SuspendLayout();
             var tips = new ToolTip(this.components);
-            this.Text = "Steam Achievement Manager";
 
             // --- Title, live count and the update notice
             this._TitleLabel = Pane.Title("Library");
