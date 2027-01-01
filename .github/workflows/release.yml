@@ -15,11 +15,18 @@ on:
 permissions:
   contents: read
 
+# One release at a time, so two never pick the same version number.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: windows-latest
+    timeout-minutes: 15
     permissions:
       contents: write
+      actions: write # to start the release again, see "Check for Newer Commits"
 
     steps:
       - name: Checkout Repository
@@ -126,7 +133,24 @@ jobs:
           } > build_summary.md
           cat build_summary.md
 
+      # GitHub can refuse to release a commit that is no longer the branch's newest (error 403, seen
+      # when a workflow change was merged during the build). The newest commit is released instead.
+      - name: Check for Newer Commits
+        id: newest
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          NEWEST=$(git ls-remote origin "$GITHUB_REF" | cut -f1)
+          if [ "$NEWEST" = "$GITHUB_SHA" ]; then
+            echo "PUBLISH=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::$GITHUB_REF_NAME has newer commits, so this starts a new release from them."
+            gh workflow run release.yml --ref "$GITHUB_REF_NAME"
+          fi
+
       - name: Create Versioned GitHub Release
+        if: steps.newest.outputs.PUBLISH == 'true'
         uses: ncipollo/release-action@339a81892b84b4eeb0f6e744e4574d79d0d9b8dd # v1.21.0
         with:
           tag: ${{ steps.versioning.outputs.TAG_NAME }}
