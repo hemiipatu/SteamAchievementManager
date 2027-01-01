@@ -7,6 +7,6 @@ namespace SAM.Game
     // SAM.Game.csproj. Each property returns a new copy.
     internal static class Resources
     {
-        internal static Icon WindowIcon => Embedded.Icon("SAM.Game.Pink.ico");
+        internal static Icon WindowIcon => Embedded.Icon("SAM.Game.SAM.ico");
     }
 }
