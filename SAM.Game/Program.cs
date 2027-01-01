@@ -35,7 +35,7 @@ namespace SAM.Game
 
             if (args.Length == 0)
             {
-                Process.Start("SAM.Picker.exe");
+                Process.Start(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "SAM.Picker.exe"));
                 return;
             }
 
@@ -60,7 +60,7 @@ namespace SAM.Game
             if (API.Steam.GetInstallPath() == Application.StartupPath)
             {
                 SAM.UI.ThemedMessageBox.Show(
-                    "This tool declines to being run from the Steam directory.",
+                    "SAM can't run from inside the Steam folder. Move it to a folder of its own and start it again.",
                     "Error",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Error);
@@ -108,7 +108,7 @@ namespace SAM.Game
                 catch (DllNotFoundException)
                 {
                     SAM.UI.ThemedMessageBox.Show(
-                        "You've caused an exceptional error!",
+                        "SAM couldn't load a file it needs. Reinstall SAM and try again.",
                         "Error",
                         MessageBoxButtons.OK,
                         MessageBoxIcon.Error);

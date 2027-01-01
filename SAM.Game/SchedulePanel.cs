@@ -43,7 +43,7 @@ namespace SAM.Game
         private readonly ModernButton _Pause = new() { Text = "Pause", Kind = ButtonKind.Primary };
         private readonly ModernButton _Delete = new() { Text = "Delete schedule", Kind = ButtonKind.Danger };
         private readonly ModernButton _ResetEdits = new() { Text = "Reset edited waits", Kind = ButtonKind.Danger };
-        // Shown instead of Start / resume while the schedule waits in the queue.
+        // Shown instead of Start while the schedule waits in the queue.
         private readonly ModernButton _RunNow = new() { Text = "Run now", Kind = ButtonKind.Primary };
         private readonly ModernButton _RunAlongside = new() { Text = "Run alongside", Kind = ButtonKind.Secondary };
         private readonly ModernButton _Unqueue = new() { Text = "Take out of queue", Kind = ButtonKind.Secondary };
@@ -396,27 +396,13 @@ namespace SAM.Game
             };
         }
 
-        public static bool HasAutoResumeSchedule(ulong accountId, long gameId)
-        {
-            try
-            {
-                return ScheduleFiles.Load(ScheduleFiles.PathOf(accountId, gameId))?.ShouldAutoResume() == true;
-            }
-            catch (Exception ex) when (ScheduleFiles.IsFileProblem(ex))
-            {
-                return false;
-            }
-        }
-
-        // Takes the per-account/game lock and loads any saved schedule. Returns false when the
-        // schedule is open elsewhere or the saved file is unusable; the dialog must then be disposed.
         // Takes this account and game's schedule lock and loads its saved schedule, if any.
         // Returns null when ready, or why the schedule can't be opened here.
         public string Initialize()
         {
             try
             {
-                // The Schedules window takes the lock for a moment while it edits a schedule.
+                // The Schedules tab takes the lock for a moment while it edits a schedule.
                 this._HasLock = this._Mutex.WaitOne(TimeSpan.FromSeconds(2));
             }
             catch (AbandonedMutexException)
@@ -1308,7 +1294,7 @@ namespace SAM.Game
             if (this.ShowMessage(
                 $"Start or resume the schedule for {ScheduleSource.Describe(this._Schedule.SourceName, this._Schedule.SourceId)}? " +
                 "Achievements will be unlocked on your account. A new schedule starts with the first eligible achievement immediately. " +
-                "It keeps running when this window is closed, and resumes automatically when SAM is reopened, until you pause or delete it. " +
+                "Keep this window open while it runs: closing it saves the progress, and the schedule resumes when SAM is reopened, until you pause or delete it. " +
                 "Automated unlocks may violate leaderboard rules.",
                 "Confirm schedule", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
 
@@ -1392,7 +1378,7 @@ namespace SAM.Game
                 return;
             }
             this._QueuePosition = 0;
-            this._Status.Text = "Out of the queue. It stays paused until you choose Start / resume.";
+            this._Status.Text = "Out of the queue. It stays paused until you start it.";
             this.UpdateButtons();
         }
 
@@ -1415,7 +1401,7 @@ namespace SAM.Game
         private static string QueuedStatus(int position) =>
             $"Queued: number {position}. It starts when the schedules ahead of it finish, or choose Run now.";
 
-        // The queue can change from other windows (the Schedules window, another game finishing),
+        // The queue can change from other windows (the library, another game finishing),
         // so a paused saved schedule checks its place now and then.
         private void CheckQueuePosition()
         {
@@ -1486,7 +1472,7 @@ namespace SAM.Game
             this.UpdateButtons();
         }
 
-        // A request from the Schedules window (or another game window moving the queue on).
+        // A request from the library's Schedules tab (or another game window moving the queue on).
         public void RunCommand(string command)
         {
             // Commands are about the saved schedule, not a new one still being made.
@@ -1538,17 +1524,17 @@ namespace SAM.Game
         }
 
         // Keeps a new schedule without starting it: it is saved paused, so it neither runs now
-        // nor resumes when SAM starts, and Start / resume runs it later.
+        // nor resumes when SAM starts, and Start runs it later.
         private void OnSavePaused(object sender, EventArgs e)
         {
-            if (this._Schedule == null || this._Running || this._Persisted)
+            if (this._Schedule == null || this._Running || this.ShowsSaved)
             {
                 return;
             }
             this._Schedule.Active = false;
             if (this.Save())
             {
-                this._Status.Text = "Schedule saved paused. Choose Start / resume to run it.";
+                this._Status.Text = "Schedule saved paused. Choose Start to run it.";
             }
             this.UpdateButtons();
         }

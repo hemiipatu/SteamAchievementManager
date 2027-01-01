@@ -9,6 +9,9 @@ using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
+// Windows' own DLLs are only loaded from System32, never from SAM's folder.
+[assembly: DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+
 namespace SAM.UI
 {
     // Windows 11 style theming for the WinForms windows: light, dark or follow the system.

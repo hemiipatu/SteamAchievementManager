@@ -571,7 +571,7 @@ namespace SAM.Game
                 }
                 else
                 {
-                    this.Status = "Steam's achievement and stats list for this game couldn't be read; try Refresh.";
+                    this.Status = "Steam's achievement and stats list for this game couldn't be read; try Reload from Steam.";
                 }
                 this.EnableInput();
                 return;
@@ -726,7 +726,7 @@ namespace SAM.Game
             }
             this._AutoResumeChecked = true;
 
-            if (SchedulePanel.HasAutoResumeSchedule(this._SteamClient.SteamUser.GetSteamId(), this._GameId) == false)
+            if (ScheduleControl.ShouldResume(this._SteamClient.SteamUser.GetSteamId(), this._GameId) == false)
             {
                 return;
             }
@@ -1189,9 +1189,7 @@ namespace SAM.Game
 
         private void OnTimer(object sender, EventArgs e)
         {
-            this._CallbackTimer.Enabled = false;
             this._SteamClient.RunCallbacks(false);
-            this._CallbackTimer.Enabled = true;
         }
 
         private void OnRefresh(object sender, EventArgs e)

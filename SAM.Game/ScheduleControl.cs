@@ -194,6 +194,19 @@ namespace SAM.Game
             }
         }
 
+        // True when the game's schedule was running when its window or SAM was last closed.
+        public static bool ShouldResume(ulong accountId, long gameId)
+        {
+            try
+            {
+                return ScheduleFiles.Load(ScheduleFiles.PathOf(accountId, gameId))?.ShouldAutoResume() == true;
+            }
+            catch (Exception e) when (ScheduleFiles.IsFileProblem(e))
+            {
+                return false; // unusable; its game window says why
+            }
+        }
+
         // Decides what starting a schedule does, asking the user (through ask) when the mode says
         // to, before the queue is locked so no other window waits on the question.
         public static StartDecision DecideStart(ulong accountId, long gameId, Func<StartChoice> ask)
