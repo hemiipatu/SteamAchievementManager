@@ -71,7 +71,7 @@ Pick a game from the list. Its achievements and statistics open in a separate wi
 
 ### Requirements
 
-- **.NET 10 SDK** (`dotnet`) on Windows, Linux or WSL, or **Visual Studio 2022**
+- **.NET 10 SDK** or newer (`dotnet`) on Windows, Linux or WSL, or **Visual Studio 2022**
 - The .NET Framework 4.8 reference assemblies are downloaded automatically
 
 ### Build
@@ -176,7 +176,7 @@ Achievements and statistics already changed on Steam stay as they are.
 
 ## 🔒 Security Notes
 
-- **No installation:** SAM writes nothing to the registry; it only reads the Steam install path and the Windows light/dark setting.
+- **No installation:** SAM writes nothing to the registry; it only reads the Steam install path and the Windows light/dark and text size settings.
 - **No credentials:** SAM uses the running Steam client and never asks for a password or a Steam Web API key.
 - **Network use:** The game list from `gib.me`, logos and icons from Steam's CDNs, public profile data from Steam Community for schedules, and, at most once a day, the latest release's number from GitHub (turn it off with **Don't check again**).
 - **Leaderboard rules:** Automated or edited unlocks may violate Steam Hunters or other leaderboard rules.
@@ -202,4 +202,4 @@ If you encounter issues not covered here:
 
 ---
 
-**Last Updated:** December 2026
+**Last Updated:** January 2027

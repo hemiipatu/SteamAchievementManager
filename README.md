@@ -36,7 +36,7 @@ More screenshots, including the welcome card, dark mode, sorting with completed 
 - **A writable folder** for SAM (not inside `C:\Program Files` and not the Steam folder)
 
 ### Building from source
-- **.NET 10 SDK** (`dotnet`) on Windows, Linux or WSL, or **Visual Studio 2022**. The .NET Framework 4.8 reference assemblies are downloaded automatically; the tests also need the .NET 10 SDK
+- **.NET 10 SDK** or newer (`dotnet`) on Windows, Linux or WSL, or **Visual Studio 2022**. The .NET Framework 4.8 reference assemblies are downloaded automatically; the tests also need the .NET 10 SDK or newer
 
 ## 🚀 Quick Start
 
@@ -195,7 +195,9 @@ SteamAchievementManager/
 ├── SAM.Picker.exe                      (Game picker - start here)
 ├── SAM.Game.exe                        (Achievements and statistics window)
 ├── SAM.API.dll                         (Steam client wrapper)
-├── *.exe.config, *.pdb                 (Runtime settings and debug symbols)
+├── *.exe.config                        (Runtime settings)
+├── LICENSE.txt, CHANGES.txt            (Licence and recent changes, in release zips)
+├── *.pdb                               (Debug symbols, only when you build SAM yourself)
 ├── data/                               (Your data - keep when updating)
 │   ├── theme.txt                       (Theme choice)
 │   ├── library-sort.txt                (Library order)
@@ -334,7 +336,7 @@ Delete `cache\` (or any folder inside it) to free space or force fresh downloads
 
 ## 🔒 Security
 
-- **No installation:** SAM writes nothing to the registry, and nothing to `%LOCALAPPDATA%` apart from moving files left there by older versions into its own folder once. It only reads the Steam install path and the Windows light/dark setting from the registry.
+- **No installation:** SAM writes nothing to the registry, and nothing to `%LOCALAPPDATA%` apart from moving files left there by older versions into its own folder once. It only reads the Steam install path and the Windows light/dark and text size settings from the registry.
 - **Local storage:** Settings, schedules and caches stay in the SAM folder.
 - **No credentials:** SAM uses the running Steam client; it never asks for a password or a Steam Web API key.
 - **Network use:** The game list from `gib.me`, logos and icons from Steam's CDNs, and public profile data from Steam Community for schedules. Release builds also ask GitHub for the latest release (see [Update Check](#update-check)).
@@ -358,7 +360,7 @@ Open `SAM.sln` in Visual Studio, or build from the repository root:
 dotnet build SAM.sln -c Release -p:Platform=x86
 ```
 
-Everything a build makes goes in `dist\`: release builds to `dist\SteamAchievementManager\` (the portable SAM folder) and debug builds to `dist\SteamAchievementManager-Debug\`. Run the tests with the .NET 10 SDK:
+Everything a build makes goes in `dist\`: release builds to `dist\SteamAchievementManager\` (the portable SAM folder) and debug builds to `dist\SteamAchievementManager-Debug\`. Run the tests with the .NET 10 SDK or newer:
 
 ```
 dotnet run --project SAM.Tests/ScheduleTests.csproj
@@ -436,4 +438,4 @@ To report issues or suggest improvements:
 
 ---
 
-**Last Updated:** December 2026
+**Last Updated:** January 2027
