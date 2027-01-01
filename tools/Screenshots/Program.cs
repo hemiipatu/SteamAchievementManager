@@ -37,6 +37,7 @@ namespace SAM.Screenshots
 
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
+            Application.AddMessageFilter(new IgnoreMouse());
 
             // Never move anything from a real SAM's old per-user folder into the demo.
             typeof(AppPaths).GetField("_Migrated", BindingFlags.Static | BindingFlags.NonPublic).SetValue(null, true);
@@ -76,6 +77,15 @@ namespace SAM.Screenshots
                 return 1;
             }
             return 0;
+        }
+
+        // Keeps whatever the mouse pointer happens to rest on from being highlighted in the pictures.
+        private sealed class IgnoreMouse : IMessageFilter
+        {
+            private const int WM_NCMOUSEMOVE = 0x00A0;
+            private const int WM_MOUSEMOVE = 0x0200;
+
+            public bool PreFilterMessage(ref Message m) => m.Msg == WM_MOUSEMOVE || m.Msg == WM_NCMOUSEMOVE;
         }
 
         private static async Task RunAsync()
