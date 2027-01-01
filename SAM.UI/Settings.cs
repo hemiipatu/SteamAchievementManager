@@ -40,6 +40,11 @@ namespace SAM.UI
 
         public static void WriteInt(string path, int value) => Write(path, value.ToString(CultureInfo.InvariantCulture));
 
+        // On/off settings, saved as 1 or 0.
+        public static bool ReadFlag(string path, bool fallback) => ReadInt(path, fallback ? 1 : 0) != 0;
+
+        public static void WriteFlag(string path, bool value) => WriteInt(path, value ? 1 : 0);
+
         // Opens the window at the size it was last closed at (and maximised if it was), as long
         // as that still fits on a screen; saves it again on closing.
         public static void RememberSize(Form form, string path)

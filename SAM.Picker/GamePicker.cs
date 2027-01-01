@@ -148,9 +148,9 @@ namespace SAM.Picker
             this._AppDataChangedCallback = client.CreateAndRegisterCallback<API.Callbacks.AppDataChanged>();
             this._AppDataChangedCallback.OnRun += this.OnAppDataChanged;
 
-            this._Sort = LoadSortSetting();
-            this._HideCompleted = LoadHideCompletedSetting();
-            this._HideNoAchievements = LoadHideNoAchievementsSetting();
+            this._Sort = LibrarySorting.Parse(Settings.Read(AppPaths.LibrarySortSetting));
+            this._HideCompleted = Settings.ReadFlag(AppPaths.HideCompletedSetting, false);
+            this._HideNoAchievements = Settings.ReadFlag(AppPaths.HideNoAchievementsSetting, true);
             this.LoadProgress();
             this.Activated += (sender, e) =>
             {
@@ -180,7 +180,7 @@ namespace SAM.Picker
                     return;
                 }
                 this._Sort = value;
-                SaveSortSetting(value);
+                Settings.Write(AppPaths.LibrarySortSetting, value.ToString());
                 this.RefreshKeepingSelection(resort: true);
             }
         }
@@ -195,7 +195,7 @@ namespace SAM.Picker
                     return;
                 }
                 this._HideCompleted = value;
-                SaveHideCompletedSetting(value);
+                Settings.WriteFlag(AppPaths.HideCompletedSetting, value);
                 this.RefreshKeepingSelection(resort: false);
             }
         }
@@ -210,7 +210,7 @@ namespace SAM.Picker
                     return;
                 }
                 this._HideNoAchievements = value;
-                SaveHideNoAchievementsSetting(value);
+                Settings.WriteFlag(AppPaths.HideNoAchievementsSetting, value);
                 this.RefreshKeepingSelection(resort: false);
             }
         }
@@ -306,85 +306,6 @@ namespace SAM.Picker
             this._GameGrid.Invalidate();
             this.CountGames(); // the account's progress moved
             this.UpdateFilterCounts();
-        }
-
-        private static LibrarySort LoadSortSetting()
-        {
-            try
-            {
-                string path = AppPaths.LibrarySortSetting;
-                return File.Exists(path) ? LibrarySorting.Parse(File.ReadAllText(path)) : LibrarySort.NameAscending;
-            }
-            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
-            {
-                return LibrarySort.NameAscending;
-            }
-        }
-
-        private static void SaveSortSetting(LibrarySort sort)
-        {
-            try
-            {
-                Directory.CreateDirectory(AppPaths.Data);
-                File.WriteAllText(AppPaths.LibrarySortSetting, sort.ToString());
-            }
-            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
-            {
-                // the order just isn't remembered
-            }
-        }
-
-        private static bool LoadHideCompletedSetting()
-        {
-            try
-            {
-                string path = AppPaths.HideCompletedSetting;
-                return File.Exists(path) == true && File.ReadAllText(path).Trim() == "1";
-            }
-            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
-            {
-                return false;
-            }
-        }
-
-        private static void SaveHideCompletedSetting(bool hide)
-        {
-            try
-            {
-                Directory.CreateDirectory(AppPaths.Data);
-                File.WriteAllText(AppPaths.HideCompletedSetting, hide ? "1" : "0");
-            }
-            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
-            {
-                // the choice just isn't remembered
-            }
-        }
-
-        // On unless switched off: only a saved "0" shows games without achievements.
-        private static bool LoadHideNoAchievementsSetting()
-        {
-            try
-            {
-                string path = AppPaths.HideNoAchievementsSetting;
-                return File.Exists(path) == false || File.ReadAllText(path).Trim() != "0";
-            }
-            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
-            {
-                return true;
-            }
-        }
-
-        private static void SaveHideNoAchievementsSetting(bool hide)
-        {
-            try
-            {
-                Directory.CreateDirectory(AppPaths.Data);
-                File.WriteAllText(AppPaths.HideNoAchievementsSetting, hide ? "1" : "0");
-            }
-            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
-            {
-                // the choice just isn't remembered
-            }
         }
 
         // A game's name by app ID, for the Schedules tab; null when it isn't in the library.

@@ -578,7 +578,7 @@ internal static class Program
         Check(stats["name"].AsString("") == "välue", "utf-8 string");
         Check(stats["int"].AsInteger(0) == -42, "int32");
         Check((ulong)stats["big"].Value == 0x1_0000_0007UL && stats["big"].AsInteger(0) == 7, "uint64");
-        Check(stats["f"].AsFloat(0) == 1.5f, "float32");
+        Check(stats["f"].Value is 1.5f, "float32");
         Check(stats["empty"].Valid && stats["empty"].AsString("x") == "", "empty string");
         Check(stats["dup"].AsString("") == "first", "duplicate keys: first wins, no throw");
         Check(!stats["missing"].Valid && !stats["missing"]["deeper"].Valid, "missing keys are invalid");

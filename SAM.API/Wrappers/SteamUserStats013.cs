@@ -167,39 +167,6 @@ namespace SAM.API.Wrappers
         }
         #endregion
 
-        #region GetAchievementIcon
-        [UnmanagedFunctionPointer(CallingConvention.ThisCall)]
-        private delegate int NativeGetAchievementIcon(IntPtr self, IntPtr name);
-
-        public int GetAchievementIcon(string name)
-        {
-            using (var nativeName = NativeStrings.StringToStringHandle(name))
-            {
-                return this.GetFunction<NativeGetAchievementIcon>(this.Functions.GetAchievementIcon)(
-                    this.ObjectAddress,
-                    nativeName.Handle);
-            }
-        }
-        #endregion
-
-        #region GetAchievementDisplayAttribute
-        [UnmanagedFunctionPointer(CallingConvention.ThisCall)]
-        private delegate IntPtr NativeGetAchievementDisplayAttribute(IntPtr self, IntPtr name, IntPtr key);
-
-        public string GetAchievementDisplayAttribute(string name, string key)
-        {
-            using (var nativeName = NativeStrings.StringToStringHandle(name))
-            using (var nativeKey = NativeStrings.StringToStringHandle(key))
-            {
-                var result = this.GetFunction<NativeGetAchievementDisplayAttribute>(this.Functions.GetAchievementDisplayAttribute)(
-                    this.ObjectAddress,
-                    nativeName.Handle,
-                    nativeKey.Handle);
-                return NativeStrings.PointerToString(result);
-            }
-        }
-        #endregion
-
         #region RequestUserStats
         [UnmanagedFunctionPointer(CallingConvention.ThisCall)]
         private delegate CallHandle NativeRequestUserStats(IntPtr self, ulong steamIdUser);

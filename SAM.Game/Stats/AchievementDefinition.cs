@@ -29,7 +29,6 @@ namespace SAM.Game.Stats
         public string Description;
         public string IconNormal;
         public string IconLocked;
-        public bool IsHidden;
         public int Permission;
 
         // Steam achievement set (0 = base game) and whether the achievement is archived; see AchievementSets.

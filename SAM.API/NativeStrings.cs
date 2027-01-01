@@ -71,71 +71,26 @@ namespace SAM.API
             return new StringHandle(p, true);
         }
 
-        public static unsafe string PointerToString(sbyte* bytes)
-        {
-            if (bytes == null)
-            {
-                return null;
-            }
-
-            int running = 0;
-
-            var b = bytes;
-            if (*b == 0)
-            {
-                return string.Empty;
-            }
-
-            while ((*b++) != 0)
-            {
-                running++;
-            }
-
-            return new string(bytes, 0, running, Encoding.UTF8);
-        }
-
-        public static unsafe string PointerToString(byte* bytes)
-        {
-            return PointerToString((sbyte*)bytes);
-        }
-
         public static unsafe string PointerToString(IntPtr nativeData)
         {
-            return PointerToString((sbyte*)nativeData.ToPointer());
+            return PointerToString(nativeData, int.MaxValue);
         }
 
-        public static unsafe string PointerToString(sbyte* bytes, int length)
+        // Reads up to the terminating zero, or length bytes if there is none.
+        public static unsafe string PointerToString(IntPtr nativeData, int length)
         {
-            if (bytes == null)
+            if (nativeData == IntPtr.Zero)
             {
                 return null;
             }
 
+            var bytes = (sbyte*)nativeData.ToPointer();
             int running = 0;
-
-            var b = bytes;
-            if (length == 0 || *b == 0)
-            {
-                return string.Empty;
-            }
-
-            while ((*b++) != 0 &&
-                   running < length)
+            while (running < length && bytes[running] != 0)
             {
                 running++;
             }
-
             return new string(bytes, 0, running, Encoding.UTF8);
-        }
-
-        public static unsafe string PointerToString(byte* bytes, int length)
-        {
-            return PointerToString((sbyte*)bytes, length);
-        }
-
-        public static unsafe string PointerToString(IntPtr nativeData, int length)
-        {
-            return PointerToString((sbyte*)nativeData.ToPointer(), length);
         }
     }
 }

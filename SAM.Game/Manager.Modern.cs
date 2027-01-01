@@ -1,7 +1,6 @@
 using System;
 using System.Drawing;
 using System.Globalization;
-using System.IO;
 using System.Linq;
 using System.Windows.Forms;
 using SAM.UI;
@@ -38,32 +37,6 @@ namespace SAM.Game
 
         // Grouped under DLC headings only for games that have achievement sets.
         private bool IsGroupedBySet => this._GroupBySetChip?.Checked == true && this._AchievementSets.Count > 0;
-
-        private static bool LoadGroupBySetSetting()
-        {
-            try
-            {
-                string path = AppPaths.GroupBySetSetting;
-                return File.Exists(path) == true && File.ReadAllText(path).Trim() == "1";
-            }
-            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
-            {
-                return false;
-            }
-        }
-
-        private static void SaveGroupBySetSetting(bool grouped)
-        {
-            try
-            {
-                Directory.CreateDirectory(AppPaths.Data);
-                File.WriteAllText(AppPaths.GroupBySetSetting, grouped ? "1" : "0");
-            }
-            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
-            {
-                // the choice just isn't remembered
-            }
-        }
 
         // The Group by DLC switch shows only when the game splits its achievements into sets.
         private void UpdateGroupBySetChip()
@@ -258,14 +231,14 @@ namespace SAM.Game
             this._GroupBySetChip = show.Add(new ToggleSwitch
             {
                 Text = "Group by DLC",
-                Checked = LoadGroupBySetSetting(),
+                Checked = Settings.ReadFlag(AppPaths.GroupBySetSetting, false),
                 Visible = false,
                 Margin = new Padding(0, Theme.S(10), 0, 0),
             });
             this._Tips.SetToolTip(this._GroupBySetChip, "Group achievements by DLC, base game first, as the Steam library does");
             this._GroupBySetChip.CheckedChanged += (sender, e) =>
             {
-                SaveGroupBySetSetting(this._GroupBySetChip.Checked);
+                Settings.WriteFlag(AppPaths.GroupBySetSetting, this._GroupBySetChip.Checked);
                 this.GetAchievements();
             };
             column.Controls.Add(show);

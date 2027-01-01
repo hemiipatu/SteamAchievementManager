@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
-using System.Drawing.Imaging;
 using System.Drawing.Text;
 using System.IO;
 using System.Linq;
@@ -12,7 +11,7 @@ using Microsoft.Win32;
 namespace SAM.UI
 {
     // Windows 11 style theming for the WinForms windows: light, dark or follow the system.
-    // The chosen mode is stored in theme.txt next to the SAM executables and shared by
+    // The chosen mode is stored in data\theme.txt in SAM's folder and shared by
     // SAM.Picker and SAM.Game.
     internal static class Theme
     {
