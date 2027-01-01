@@ -43,7 +43,7 @@
   </ItemGroup>
   <ItemGroup>
     <!-- Images and the window icon, read with SAM.UI/Embedded.cs (no extra libraries needed). -->
-    <EmbeddedResource Include="..\SAM.API\Pink.ico" Link="Resources\Pink.ico" LogicalName="SAM.Game.Pink.ico" />
+    <EmbeddedResource Include="..\SAM.Picker\SAM.ico" Link="Resources\SAM.ico" LogicalName="SAM.Game.SAM.ico" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="..\SAM.UI\*.cs" LinkBase="UI" />
