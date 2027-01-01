@@ -119,42 +119,6 @@ namespace SAM.Game
             return defaultValue;
         }
 
-        public float AsFloat(float defaultValue)
-        {
-            if (this.Valid == false)
-            {
-                return defaultValue;
-            }
-
-            switch (this.Type)
-            {
-                case KeyValueType.String:
-                case KeyValueType.WideString:
-                {
-                    return float.TryParse((string)this.Value, out float value) == false
-                        ? defaultValue
-                        : value;
-                }
-
-                case KeyValueType.Int32:
-                {
-                    return (int)this.Value;
-                }
-
-                case KeyValueType.Float32:
-                {
-                    return (float)this.Value;
-                }
-
-                case KeyValueType.UInt64:
-                {
-                    return (ulong)this.Value & 0xFFFFFFFF;
-                }
-            }
-
-            return defaultValue;
-        }
-
         public bool AsBoolean(bool defaultValue)
         {
             if (this.Valid == false)

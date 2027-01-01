@@ -113,13 +113,11 @@ namespace SAM.Game
         private SchedulePanel _SchedulePanel;
         private bool _AutoResumeChecked;
 
-        // Tells the Schedules window (and other game windows) that this game's window is open, so
+        // Tells the library's Schedules tab (and other game windows) that this game's window is open, so
         // they send it commands instead of changing its schedule file.
         private readonly System.Threading.EventWaitHandle _WindowSignal;
         private readonly System.Threading.EventWaitHandle _ShowSignal; // set by a second SAM.Game.exe for this game
         private readonly System.Windows.Forms.Timer _CommandTimer;
-
-        //private API.Callback<APITypes.UserStatsStored> UserStatsStoredCallback;
 
         public Manager(long gameId, API.Client client)
         {
@@ -203,8 +201,6 @@ namespace SAM.Game
                 this._WindowSignal.Dispose();
                 this._ShowSignal.Dispose();
             };
-
-            //this.UserStatsStoredCallback = new API.Callback(1102, new API.Callback.CallbackFunction(this.OnUserStatsStored));
 
             this.InitializeModernUI(name ?? ("App " + this._GameId.ToString(CultureInfo.InvariantCulture)));
 
@@ -415,12 +411,7 @@ namespace SAM.Game
                         {
                             Id = stat["name"].AsString(""),
                             DisplayName = name,
-                            MinValue = stat["min"].AsInteger(int.MinValue),
-                            MaxValue = stat["max"].AsInteger(int.MaxValue),
-                            MaxChange = stat["maxchange"].AsInteger(0),
                             IncrementOnly = stat["incrementonly"].AsBoolean(false),
-                            SetByTrustedGameServer = stat["bSetByTrustedGS"].AsBoolean(false),
-                            DefaultValue = stat["default"].AsInteger(0),
                             Permission = stat["permission"].AsInteger(0),
                         });
                         break;
@@ -436,11 +427,7 @@ namespace SAM.Game
                         {
                             Id = stat["name"].AsString(""),
                             DisplayName = name,
-                            MinValue = stat["min"].AsFloat(float.MinValue),
-                            MaxValue = stat["max"].AsFloat(float.MaxValue),
-                            MaxChange = stat["maxchange"].AsFloat(0.0f),
                             IncrementOnly = stat["incrementonly"].AsBoolean(false),
-                            DefaultValue = stat["default"].AsFloat(0.0f),
                             Permission = stat["permission"].AsInteger(0),
                         });
                         break;
@@ -472,7 +459,6 @@ namespace SAM.Game
                                         Description = desc,
                                         IconNormal = bit["display"]["icon"].AsString(""),
                                         IconLocked = bit["display"]["icon_gray"].AsString(""),
-                                        IsHidden = bit["display"]["hidden"].AsBoolean(false),
                                         Permission = bit["permission"].AsInteger(0),
                                         GroupId = bit["groupid"].AsInteger(0),
                                         IsArchived = bit["archived"].AsBoolean(false),
@@ -752,7 +738,7 @@ namespace SAM.Game
             this.Activate();
         }
 
-        // Runs a request from the Schedules window, once the achievements have loaded (the
+        // Runs a request from the library's Schedules tab, once the achievements have loaded (the
         // schedule needs them). The schedule opens in its tab first if it isn't open yet.
         private void CheckScheduleCommand(ulong accountId)
         {

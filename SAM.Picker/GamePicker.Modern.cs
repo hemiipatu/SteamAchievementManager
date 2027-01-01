@@ -249,7 +249,6 @@ namespace SAM.Picker
             }
         }
 
-        // A filter option bound to one of the old menu items, which the filtering still reads.
         // One of the Show options; the box itself holds the setting, and the list refilters
         // when it changes.
         private ModernCheckBox CreateFilter(string text, bool isChecked)
@@ -308,7 +307,7 @@ namespace SAM.Picker
             Announce.Polite(this, "Filters reset. " + this.Status);
         }
 
-        // Switches to the Schedules tab (used to open a separate window).
+        // Switches to the Schedules tab.
         internal void ShowSchedules() => this._Pivot.SelectedIndex = 1;
 
         private bool OnLibraryTab => this._Pivot.SelectedIndex == 0;

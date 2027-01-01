@@ -4,7 +4,7 @@ using System.Threading;
 namespace SAM.Game
 {
     // One game window per game. A second SAM.Game.exe for a game that is already open asks the
-    // open window to come forward and exits, so the library, the Schedules window and the queue
+    // open window to come forward and exits, so the library, its Schedules tab and the queue
     // can open a game without ever making a second window for it.
     internal static class GameInstance
     {

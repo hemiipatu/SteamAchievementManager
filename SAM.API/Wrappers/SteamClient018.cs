@@ -49,17 +49,6 @@ namespace SAM.API.Wrappers
         }
         #endregion
 
-        #region CreateLocalUser
-        [UnmanagedFunctionPointer(CallingConvention.ThisCall)]
-        private delegate int NativeCreateLocalUser(IntPtr self, ref int pipe, Types.AccountType type);
-
-        public int CreateLocalUser(ref int pipe, Types.AccountType type)
-        {
-            var call = this.GetFunction<NativeCreateLocalUser>(this.Functions.CreateLocalUser);
-            return call(this.ObjectAddress, ref pipe, type);
-        }
-        #endregion
-
         #region ConnectToGlobalUser
         [UnmanagedFunctionPointer(CallingConvention.ThisCall)]
         private delegate int NativeConnectToGlobalUser(IntPtr self, int pipe);
@@ -79,16 +68,6 @@ namespace SAM.API.Wrappers
         public void ReleaseUser(int pipe, int user)
         {
             this.GetFunction<NativeReleaseUser>(this.Functions.ReleaseUser)(this.ObjectAddress, pipe, user);
-        }
-        #endregion
-
-        #region SetLocalIPBinding
-        [UnmanagedFunctionPointer(CallingConvention.ThisCall)]
-        private delegate void NativeSetLocalIPBinding(IntPtr self, uint host, ushort port);
-
-        public void SetLocalIPBinding(uint host, ushort port)
-        {
-            this.GetFunction<NativeSetLocalIPBinding>(this.Functions.SetLocalIPBinding)(this.ObjectAddress, host, port);
         }
         #endregion
 
